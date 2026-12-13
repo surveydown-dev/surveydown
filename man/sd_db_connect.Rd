@@ -2,7 +2,7 @@
 % Please edit documentation in R/db.R
 \name{sd_db_connect}
 \alias{sd_db_connect}
-\title{Connect to a database for storing survey responses}
+\title{Connect to a PostgreSQL database for storing survey responses}
 \usage{
 sd_db_connect(env_file = ".env", ignore = NULL, gssencmode = "auto")
 }
@@ -35,22 +35,15 @@ A list containing:
 Returns \code{NULL} if the database connection fails or \code{ignore = TRUE}.
 }
 \description{
-Opens a connection pool to a PostgreSQL (e.g. Supabase), SQLite or DuckDB
-database using the settings in a \code{.env} file. You set the survey operating
-mode (\code{"database"}, \code{"preview"}, or \code{"local"}) with the \code{mode} key under
-\code{survey-settings} in \code{survey.qmd}, not with this function.
+Establishes a connection pool to a PostgreSQL database (e.g. Supabase) using
+credentials from a \code{.env} file. The survey operating mode (\code{"database"},
+\code{"preview"}, or \code{"local"}) is controlled via the \code{mode} key under
+\code{survey-settings} in \code{survey.qmd}, not by this function.
 }
 \details{
-If the \code{SD_URL} variable holds a SQLite or DuckDB location (see the \code{url}
-argument of \code{\link[=sd_db_config]{sd_db_config()}}), surveydown opens that file, creating it and
-its folder if needed, and uses \code{SD_TABLE} as the table name. For SQLite,
-surveydown also turns on write-ahead logging (\verb{PRAGMA journal_mode=WAL}),
-so that readers do not block the writer. Otherwise surveydown connects to
-PostgreSQL with \code{SD_HOST}, \code{SD_PORT}, \code{SD_DBNAME}, \code{SD_USER} and
-\code{SD_PASSWORD}.
-
-Only one process at a time can write to a DuckDB file, so do not point
-several running copies of an app at the same \code{.duckdb} file.
+If the \code{SD_URL} environment variable points to a SQLite database, the
+database is created if it doesn't yet exist. Additionally, WAL mode is
+enabled, ensuring that concurrent writes are supported.
 }
 \examples{
 if (interactive()) {

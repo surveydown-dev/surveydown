@@ -56,7 +56,6 @@ Imports:
     xml2,
     yaml
 Suggests:
-    duckdb,
     glue,
     knitr,
     leaflet,
