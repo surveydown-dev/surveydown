@@ -1,0 +1,246 @@
+connect_file_db <- function(url, table = NULL) {
+  dir <- tempfile("sd-file-db-")
+  dir.create(dir)
+  env_file <- file.path(dir, ".env")
+  env_lines <- sprintf("SD_URL=%s", sub("DIR", dir, url, fixed = TRUE))
+  if (!is.null(table)) {
+    env_lines <- c(env_lines, sprintf("SD_TABLE=%s", table))
+  }
+  writeLines(env_lines, env_file)
+  Sys.unsetenv(c("SD_URL", "SD_TABLE"))
+  db <- suppressMessages(sd_db_connect(env_file = env_file))
+  cleanup <- function() {
+    pool::poolClose(db$db)
+    Sys.unsetenv(c("SD_URL", "SD_TABLE"))
+    unlink(dir, recursive = TRUE)
+  }
+  list(db = db, dir = dir, cleanup = cleanup)
+}
+
+connection_class <- function(db) {
+  pool::poolWithTransaction(db$db, function(conn) class(conn)[1])
+}
+
+test_that("sd_db_config() writes SD_URL and SD_TABLE for a SQLite URL", {
+  dir <- tempfile("sd-config-")
+  dir.create(dir)
+  old_wd <- setwd(dir)
+  on.exit({
+    setwd(old_wd)
+    Sys.unsetenv(c("SD_URL", "SD_TABLE"))
+    unlink(dir, recursive = TRUE)
+  })
+
+  result <- suppressMessages(
+    sd_db_config(url = "sqlite://data/survey.sqlite", table = "answers")
+  )
+
+  expect_equal(
+    result,
+    list(url = "sqlite://data/survey.sqlite", table = "answers")
+  )
+  expect_equal(
+    readLines(file.path(dir, ".env")),
+    c(
+      "# Database connection settings for surveydown",
+      "SD_URL=sqlite://data/survey.sqlite",
+      "SD_TABLE=answers"
+    )
+  )
+  expect_equal(readLines(file.path(dir, ".gitignore")), ".env")
+  expect_equal(Sys.getenv("SD_URL"), "sqlite://data/survey.sqlite")
+})
+
+test_that("sd_db_config() treats a bare .duckdb path as a file database", {
+  dir <- tempfile("sd-config-")
+  dir.create(dir)
+  old_wd <- setwd(dir)
+  on.exit({
+    setwd(old_wd)
+    Sys.unsetenv(c("SD_URL", "SD_TABLE"))
+    unlink(dir, recursive = TRUE)
+  })
+
+  suppressMessages(sd_db_config(url = "survey.duckdb", table = "responses"))
+
+  expect_equal(
+    readLines(file.path(dir, ".env")),
+    c(
+      "# Database connection settings for surveydown",
+      "SD_URL=survey.duckdb",
+      "SD_TABLE=responses"
+    )
+  )
+})
+
+test_that("sd_db_config() falls back to the current table when none is given", {
+  dir <- tempfile("sd-config-")
+  dir.create(dir)
+  old_wd <- setwd(dir)
+  on.exit({
+    setwd(old_wd)
+    Sys.unsetenv(c("SD_URL", "SD_TABLE"))
+    unlink(dir, recursive = TRUE)
+  })
+  Sys.unsetenv("SD_TABLE")
+
+  result <- suppressMessages(sd_db_config(url = "duckdb://survey.duckdb"))
+
+  expect_equal(result$table, "responses")
+})
+
+test_that("sd_db_config() for PostgreSQL clears a SQLite SD_URL", {
+  dir <- tempfile("sd-config-")
+  dir.create(dir)
+  old_wd <- setwd(dir)
+  on.exit({
+    setwd(old_wd)
+    Sys.unsetenv(c(
+      "SD_URL",
+      "SD_HOST",
+      "SD_PORT",
+      "SD_DBNAME",
+      "SD_USER",
+      "SD_PASSWORD",
+      "SD_TABLE"
+    ))
+    unlink(dir, recursive = TRUE)
+  })
+
+  suppressMessages(sd_db_config(url = "sqlite://survey.sqlite", table = "t1"))
+  expect_equal(Sys.getenv("SD_URL"), "sqlite://survey.sqlite")
+
+  suppressMessages(sd_db_config(
+    host = "localhost",
+    port = "5432",
+    dbname = "postgres",
+    user = "me",
+    password = "pw",
+    table = "t2"
+  ))
+
+  expect_equal(Sys.getenv("SD_URL"), "")
+  expect_false(any(grepl("^SD_URL=", readLines(file.path(dir, ".env")))))
+})
+
+test_that("sd_db_connect() picks the SQLite driver for every SQLite form", {
+  skip_if_not_installed("RSQLite")
+
+  for (url in c(
+    "sqlite://DIR/a.sqlite",
+    "sqlite3://DIR/b.db",
+    "DIR/c.sqlite",
+    "DIR/d.sqlite3"
+  )) {
+    con <- connect_file_db(url, table = "responses")
+    expect_equal(connection_class(con$db), "SQLiteConnection")
+    con$cleanup()
+  }
+})
+
+test_that("sd_db_connect() picks the DuckDB driver for every DuckDB form", {
+  skip_if_not_installed("duckdb")
+
+  for (url in c("duckdb://DIR/a.duckdb", "DIR/b.duckdb")) {
+    con <- connect_file_db(url, table = "responses")
+    expect_equal(connection_class(con$db), "duckdb_connection")
+    con$cleanup()
+  }
+})
+
+test_that("sd_db_connect() lets the URL prefix win over the file extension", {
+  skip_if_not_installed("duckdb")
+
+  con <- connect_file_db("duckdb://DIR/survey.sqlite", table = "responses")
+  on.exit(con$cleanup())
+
+  expect_equal(connection_class(con$db), "duckdb_connection")
+})
+
+test_that("sd_db_connect() creates the folder and defaults the table name", {
+  skip_if_not_installed("RSQLite")
+
+  con <- connect_file_db("sqlite://DIR/nested/deeper/survey.sqlite")
+  on.exit(con$cleanup())
+
+  expect_true(file.exists(file.path(
+    con$dir,
+    "nested",
+    "deeper",
+    "survey.sqlite"
+  )))
+  expect_equal(con$db$table, "responses")
+  expect_s3_class(con$db$db, "Pool")
+})
+
+test_that("sd_db_connect() turns on WAL mode and a busy timeout for SQLite", {
+  skip_if_not_installed("RSQLite")
+
+  con <- connect_file_db("sqlite://DIR/survey.sqlite", table = "responses")
+  on.exit(con$cleanup())
+
+  expect_equal(DBI::dbGetQuery(con$db$db, "PRAGMA journal_mode;")[[1]], "wal")
+  expect_equal(
+    DBI::dbGetQuery(con$db$db, "PRAGMA busy_timeout;")[[1]],
+    10000L
+  )
+})
+
+engines <- list(
+  list(pkg = "RSQLite", url = "sqlite://DIR/survey.sqlite"),
+  list(pkg = "duckdb", url = "duckdb://DIR/survey.duckdb")
+)
+
+for (engine in engines) {
+  test_that(paste("surveydown stores and reads answers with", engine$pkg), {
+    skip_if_not_installed(engine$pkg)
+
+    con <- connect_file_db(engine$url, table = "responses")
+    on.exit(con$cleanup())
+    db <- con$db
+
+    suppressMessages(surveydown:::create_table(
+      list(
+        session_id = character(0),
+        time_start = character(0),
+        time_end = character(0)
+      ),
+      db$db,
+      db$table
+    ))
+    expect_equal(
+      DBI::dbListFields(db$db, "responses"),
+      c("session_id", "time_start", "time_end")
+    )
+
+    surveydown:::database_uploading(
+      list(session_id = "abc", time_start = "2026-12-13 10:00:00", q1 = "yes"),
+      db$db,
+      db$table,
+      changed_fields = c("time_start", "q1")
+    )
+    surveydown:::database_uploading(
+      list(session_id = "abc", q1 = "no"),
+      db$db,
+      db$table,
+      changed_fields = "q1"
+    )
+
+    expect_equal(
+      DBI::dbListFields(db$db, "responses"),
+      c("session_id", "time_start", "time_end", "q1")
+    )
+
+    result <- surveydown:::get_session_data(db, "abc")
+    expect_equal(nrow(result), 1L)
+    expect_equal(result$session_id, "abc")
+    expect_equal(result$time_start, "2026-12-13 10:00:00")
+    expect_equal(result$q1, "no")
+
+    expect_null(surveydown:::get_session_data(db, "missing"))
+
+    all_rows <- sd_get_data(db)
+    expect_equal(nrow(all_rows), 1L)
+    expect_equal(all_rows$q1, "no")
+  })
+}

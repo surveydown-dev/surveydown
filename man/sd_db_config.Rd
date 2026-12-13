@@ -16,12 +16,22 @@ sd_db_config(
 )
 }
 \arguments{
-\item{url}{Character string. A full PostgreSQL connection URL, e.g.
-\code{"postgresql://user:password@host:port/dbname"}. If provided, the URL is
-parsed to extract \code{host}, \code{port}, \code{dbname}, \code{user}, and \code{password}. If the
-password portion is a placeholder (e.g. \verb{[YOUR-PASSWORD]}), you will be
-prompted to enter it. Individual parameters override values parsed from the
-URL.}
+\item{url}{Character string. Either a full PostgreSQL connection URL, e.g.
+\code{"postgresql://user:password@host:port/dbname"}, or the location of a
+SQLite or DuckDB database file.
+
+For PostgreSQL, surveydown parses the URL to extract \code{host}, \code{port},
+\code{dbname}, \code{user}, and \code{password}. If the password portion is a
+placeholder (e.g. \verb{[YOUR-PASSWORD]}), you will be prompted to enter it.
+Individual parameters override values parsed from the URL.
+
+For a file database, use \code{"sqlite://path/to/survey.sqlite"},
+\code{"duckdb://path/to/survey.duckdb"}, or a bare path ending in \code{.sqlite},
+\code{.sqlite3} or \code{.duckdb}. surveydown then writes only \code{SD_URL} and
+\code{SD_TABLE} to the \code{.env} file and ignores \code{host}, \code{port}, \code{dbname},
+\code{user} and \code{password}. A relative path resolves against the directory
+the app runs in. SQLite needs the 'RSQLite' package and DuckDB needs the
+'duckdb' package.}
 
 \item{host}{Character string. Database host}
 
@@ -51,6 +61,12 @@ if (interactive()) {
 
   # Quick setup from Supabase connection URL
   sd_db_config(url = "postgresql://postgres.ref:password@host:6543/postgres")
+
+  # Store responses in a local SQLite file
+  sd_db_config(url = "sqlite://data/survey.sqlite", table = "responses")
+
+  # Store responses in a local DuckDB file
+  sd_db_config(url = "duckdb://data/survey.duckdb", table = "responses")
 
   # Update specific settings
   sd_db_config(table = "new_table")

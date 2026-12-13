@@ -30,12 +30,22 @@ parse_db_url <- function(url) {
 #' Set up or modify database configuration settings in a .env file. These settings
 #' are used to establish database connections for storing survey responses.
 #'
-#' @param url Character string. A full PostgreSQL connection URL, e.g.
-#'   `"postgresql://user:password@host:port/dbname"`. If provided, the URL is
-#'   parsed to extract `host`, `port`, `dbname`, `user`, and `password`. If the
-#'   password portion is a placeholder (e.g. `[YOUR-PASSWORD]`), you will be
-#'   prompted to enter it. Individual parameters override values parsed from the
-#'   URL.
+#' @param url Character string. Either a full PostgreSQL connection URL, e.g.
+#'   `"postgresql://user:password@host:port/dbname"`, or the location of a
+#'   SQLite or DuckDB database file.
+#'
+#'   For PostgreSQL, surveydown parses the URL to extract `host`, `port`,
+#'   `dbname`, `user`, and `password`. If the password portion is a
+#'   placeholder (e.g. `[YOUR-PASSWORD]`), you will be prompted to enter it.
+#'   Individual parameters override values parsed from the URL.
+#'
+#'   For a file database, use `"sqlite://path/to/survey.sqlite"`,
+#'   `"duckdb://path/to/survey.duckdb"`, or a bare path ending in `.sqlite`,
+#'   `.sqlite3` or `.duckdb`. surveydown then writes only `SD_URL` and
+#'   `SD_TABLE` to the `.env` file and ignores `host`, `port`, `dbname`,
+#'   `user` and `password`. A relative path resolves against the directory
+#'   the app runs in. SQLite needs the 'RSQLite' package and DuckDB needs the
+#'   'duckdb' package.
 #' @param host Character string. Database host
 #' @param dbname Character string. Database name
 #' @param port Character string. Database port
@@ -53,6 +63,12 @@ parse_db_url <- function(url) {
 #'
 #'   # Quick setup from Supabase connection URL
 #'   sd_db_config(url = "postgresql://postgres.ref:password@host:6543/postgres")
+#'
+#'   # Store responses in a local SQLite file
+#'   sd_db_config(url = "sqlite://data/survey.sqlite", table = "responses")
+#'
+#'   # Store responses in a local DuckDB file
+#'   sd_db_config(url = "duckdb://data/survey.duckdb", table = "responses")
 #'
 #'   # Update specific settings
 #'   sd_db_config(table = "new_table")
@@ -103,6 +119,51 @@ sd_db_config <- function(
         current$user <- Sys.getenv("SD_USER", current$user)
         current$password <- Sys.getenv("SD_PASSWORD", current$password)
         current$table <- Sys.getenv("SD_TABLE", current$table)
+    }
+
+    # Add to .gitignore
+    gitignore_path <- file.path(path, ".gitignore")
+    if (file.exists(gitignore_path)) {
+        gitignore_content <- readLines(gitignore_path)
+        if (!".env" %in% gitignore_content) {
+            write("\n.env", gitignore_path, append = TRUE)
+        }
+    } else {
+        write(".env", gitignore_path)
+    }
+
+    is_file_db <- !is.null(url) &&
+        grepl(
+            "^(sqlite3?|duckdb)://|\\.(sqlite3?|duckdb)$",
+            url,
+            ignore.case = TRUE
+        )
+
+    if (is_file_db && is.null(table) && base::interactive()) {
+        table <- readline(sprintf("Table name [%s]: ", current$table))
+    }
+
+    if (is_file_db && (is.null(table) || table == "")) {
+        table <- current$table
+    }
+
+    if (is_file_db) {
+        writeLines(
+            c(
+                "# Database connection settings for surveydown",
+                sprintf("SD_URL=%s", url),
+                sprintf("SD_TABLE=%s", table)
+            ),
+            env_file
+        )
+        Sys.setenv(SD_URL = url, SD_TABLE = table)
+
+        cli::cli_alert_success("Database configuration updated")
+        cli::cli_h2("Current database configuration:")
+        cli::cli_text("SD_URL={url}")
+        cli::cli_text("SD_TABLE={table}")
+
+        return(invisible(list(url = url, table = table)))
     }
 
     # Parse URL if provided
@@ -204,17 +265,7 @@ sd_db_config <- function(
 
     # Write template to file
     writeLines(template, env_file)
-
-    # Add to .gitignore
-    gitignore_path <- file.path(path, ".gitignore")
-    if (file.exists(gitignore_path)) {
-        gitignore_content <- readLines(gitignore_path)
-        if (!".env" %in% gitignore_content) {
-            write("\n.env", gitignore_path, append = TRUE)
-        }
-    } else {
-        write(".env", gitignore_path)
-    }
+    Sys.unsetenv("SD_URL")
 
     cli::cli_alert_success("Database configuration updated")
 
@@ -239,12 +290,23 @@ sd_db_config <- function(
     invisible(current)
 }
 
-#' Connect to a PostgreSQL database for storing survey responses
+#' Connect to a database for storing survey responses
 #'
-#' Establishes a connection pool to a PostgreSQL database (e.g. Supabase) using
-#' credentials from a `.env` file. The survey operating mode (`"database"`,
-#' `"preview"`, or `"local"`) is controlled via the `mode` key under
-#' `survey-settings` in `survey.qmd`, not by this function.
+#' Opens a connection pool to a PostgreSQL (e.g. Supabase), SQLite or DuckDB
+#' database using the settings in a `.env` file. You set the survey operating
+#' mode (`"database"`, `"preview"`, or `"local"`) with the `mode` key under
+#' `survey-settings` in `survey.qmd`, not with this function.
+#'
+#' If the `SD_URL` variable holds a SQLite or DuckDB location (see the `url`
+#' argument of [sd_db_config()]), surveydown opens that file, creating it and
+#' its folder if needed, and uses `SD_TABLE` as the table name. For SQLite,
+#' surveydown also turns on write-ahead logging (`PRAGMA journal_mode=WAL`),
+#' so that readers do not block the writer. Otherwise surveydown connects to
+#' PostgreSQL with `SD_HOST`, `SD_PORT`, `SD_DBNAME`, `SD_USER` and
+#' `SD_PASSWORD`.
+#'
+#' Only one process at a time can write to a DuckDB file, so do not point
+#' several running copies of an app at the same `.duckdb` file.
 #'
 #' @param env_file Character string. Path to the env file. Defaults to `".env"`.
 #' @param ignore Logical. Deprecated. Use `mode: preview` in `survey.qmd` YAML
@@ -298,6 +360,68 @@ sd_db_connect <- function(
         cli::cli_alert_info(
             "No .env file found. Will attempt existing environment variables."
         )
+    }
+
+    url <- Sys.getenv("SD_URL")
+    db_path <- sub("^(sqlite3?|duckdb)://", "", url, ignore.case = TRUE)
+    table <- Sys.getenv("SD_TABLE")
+
+    engine <- ""
+    if (grepl("\\.sqlite3?$", url, ignore.case = TRUE)) {
+        engine <- "sqlite"
+    }
+    if (grepl("\\.duckdb$", url, ignore.case = TRUE)) {
+        engine <- "duckdb"
+    }
+    if (grepl("^sqlite3?://", url, ignore.case = TRUE)) {
+        engine <- "sqlite"
+    }
+    if (grepl("^duckdb://", url, ignore.case = TRUE)) {
+        engine <- "duckdb"
+    }
+
+    if (engine == "sqlite" && !requireNamespace("RSQLite", quietly = TRUE)) {
+        cli::cli_abort(c(
+            "The {.pkg RSQLite} package is required to use a SQLite database.",
+            "i" = "Install it with {.code install.packages(\"RSQLite\")}."
+        ))
+    }
+
+    if (engine == "duckdb" && !requireNamespace("duckdb", quietly = TRUE)) {
+        cli::cli_abort(c(
+            "The {.pkg duckdb} package is required to use a DuckDB database.",
+            "i" = "Install it with {.code install.packages(\"duckdb\")}."
+        ))
+    }
+
+    if (engine != "") {
+        fs::dir_create(dirname(db_path))
+    }
+
+    if (engine == "sqlite") {
+        pool <- pool::dbPool(
+            RSQLite::SQLite(),
+            dbname = db_path,
+            onCreate = function(conn) {
+                DBI::dbGetQuery(conn, "PRAGMA journal_mode=WAL;")
+                DBI::dbGetQuery(conn, "PRAGMA busy_timeout=10000;")
+            }
+        )
+    }
+
+    if (engine == "duckdb") {
+        pool <- pool::dbPool(duckdb::duckdb(dbdir = db_path))
+    }
+
+    if (engine != "" && table == "") {
+        table <- "responses"
+    }
+
+    if (engine != "") {
+        cli::cli_alert_success(
+            "Connected to {engine} database {.file {db_path}}."
+        )
+        return(list(db = pool, table = table))
     }
 
     # Try to get all required parameters
@@ -815,10 +939,12 @@ create_table <- function(data_list, db, table) {
         DBI::dbExecute(conn, create_table_query)
 
         # Enable Row Level Security
-        DBI::dbExecute(
-            conn,
-            paste0('ALTER TABLE "', table, '" ENABLE ROW LEVEL SECURITY;')
-        )
+        if (inherits(conn, "PqConnection")) {
+            DBI::dbExecute(
+                conn,
+                paste0('ALTER TABLE "', table, '" ENABLE ROW LEVEL SECURITY;')
+            )
+        }
     })
 
     message(paste0('Table "', table, '" created in the database.'))
