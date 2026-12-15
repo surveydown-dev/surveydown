@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">surveydown</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.4.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.5.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -31,7 +31,11 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="1.4.0" id="surveydown-140">surveydown 1.4.0<a class="anchor" aria-label="anchor" href="#surveydown-140"></a></h2>
+<h2 class="pkg-version" data-toc-text="1.5.0" id="surveydown-150">surveydown 1.5.0<a class="anchor" aria-label="anchor" href="#surveydown-150"></a></h2>
+<ul><li>New feature: Responses can be stored in a SQLite database file instead of PostgreSQL, so a survey no longer needs a database server (<a href="https://github.com/surveydown-dev/surveydown/issues/287" class="external-link">#287</a>, <a href="https://github.com/JosiahParry" class="external-link">@JosiahParry</a>; addresses <a href="https://github.com/surveydown-dev/surveydown/issues/252" class="external-link">#252</a> and <a href="https://github.com/surveydown-dev/surveydown/issues/286" class="external-link">#286</a>). Set it up with <code>sd_db_config(url = "sqlite://data/survey.sqlite")</code> (a bare path ending in <code>.sqlite</code> or <code>.sqlite3</code> also works), and <code><a href="../reference/sd_db_connect.html">sd_db_connect()</a></code> opens the file, creating it and its folder if needed. SQLite needs the ‘RSQLite’ package. The database runs in write-ahead logging (WAL) mode with a 10-second busy timeout, so answers from respondents who submit at the same moment take turns instead of failing. When the database file is inside the project folder, <code><a href="../reference/sd_db_config.html">sd_db_config()</a></code> adds it (and the <code>-wal</code> and <code>-shm</code> files SQLite keeps beside it) to <code>.gitignore</code>, so responses don’t end up in git. Keep the file on storage that survives redeploys and that every running copy of the app shares, such as a Docker volume. On hosts that wipe an app’s files on redeploy or restart, use PostgreSQL.</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="1.4.0" id="surveydown-140">surveydown 1.4.0<a class="anchor" aria-label="anchor" href="#surveydown-140"></a></h2><p class="text-muted">CRAN release: 2026-11-28</p>
 <ul><li><p>New feature: <code><a href="../reference/sd_db_config.html">sd_db_config()</a></code> now accepts a <code>url</code> parameter for quick setup from a Supabase (or any PostgreSQL) connection URL, e.g. <code>sd_db_config(url = "postgresql://user:[YOUR-PASSWORD]@host:6543/postgres")</code>. The URL is parsed to extract <code>host</code>, <code>port</code>, <code>dbname</code>, and <code>user</code> automatically. If the password is a placeholder (e.g. <code>[YOUR-PASSWORD]</code>), the user is prompted to enter it. The table name is always prompted (defaulting to <code>"responses"</code>). Individual parameters still override URL-parsed values.</p></li>
 <li>
 <p>Enhancement: The default look of surveys has been redesigned. The page is a white sheet with quiet text, and the theme color is used for the respondent’s own marks: the selected option, the focused field, progress, and the main button. Every color now derives from the Quarto theme (<code>--bs-body-bg</code>, <code>--bs-body-color</code>, <code>--bs-primary</code>), so all 25 bootswatch themes, the dark ones included, restyle the whole survey. What changed:</p>

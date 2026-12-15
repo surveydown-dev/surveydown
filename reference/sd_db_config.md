@@ -23,12 +23,23 @@ sd_db_config(
 
 - url:
 
-  Character string. A full PostgreSQL connection URL, e.g.
-  `"postgresql://user:password@host:port/dbname"`. If provided, the URL
-  is parsed to extract `host`, `port`, `dbname`, `user`, and `password`.
-  If the password portion is a placeholder (e.g. `[YOUR-PASSWORD]`), you
-  will be prompted to enter it. Individual parameters override values
-  parsed from the URL.
+  Character string. Either a full PostgreSQL connection URL, e.g.
+  `"postgresql://user:password@host:port/dbname"`, or the location of a
+  SQLite database file.
+
+  For PostgreSQL, surveydown parses the URL to extract `host`, `port`,
+  `dbname`, `user`, and `password`. If the password portion is a
+  placeholder (e.g. `[YOUR-PASSWORD]`), you will be prompted to enter
+  it. Individual parameters override values parsed from the URL.
+
+  For SQLite, use `"sqlite://path/to/survey.sqlite"` or a bare path
+  ending in `.sqlite` or `.sqlite3`. surveydown then writes only
+  `SD_URL` and `SD_TABLE` to the `.env` file and ignores `host`, `port`,
+  `dbname`, `user` and `password`. A relative path resolves against the
+  directory the app runs in. If the database file is inside the project
+  folder, surveydown also adds it (and the `-wal` and `-shm` files
+  SQLite keeps beside it) to `.gitignore`, so survey responses don't end
+  up in git. SQLite needs the 'RSQLite' package.
 
 - host:
 
@@ -77,6 +88,9 @@ if (interactive()) {
 
   # Quick setup from Supabase connection URL
   sd_db_config(url = "postgresql://postgres.ref:password@host:6543/postgres")
+
+  # Store responses in a local SQLite file
+  sd_db_config(url = "sqlite://data/survey.sqlite")
 
   # Update specific settings
   sd_db_config(table = "new_table")

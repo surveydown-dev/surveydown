@@ -9,7 +9,7 @@ are used to establish database connections for storing survey responses."><meta 
 
     <a class="navbar-brand me-2" href="../index.html">surveydown</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.4.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.5.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -57,12 +57,21 @@ are used to establish database connections for storing survey responses.</p>
 
 
 <dl><dt id="arg-url">url<a class="anchor" aria-label="anchor" href="#arg-url"></a></dt>
-<dd><p>Character string. A full PostgreSQL connection URL, e.g.
-<code>"postgresql://user:password@host:port/dbname"</code>. If provided, the URL is
-parsed to extract <code>host</code>, <code>port</code>, <code>dbname</code>, <code>user</code>, and <code>password</code>. If the
-password portion is a placeholder (e.g. <code>[YOUR-PASSWORD]</code>), you will be
-prompted to enter it. Individual parameters override values parsed from the
-URL.</p></dd>
+<dd><p>Character string. Either a full PostgreSQL connection URL, e.g.
+<code>"postgresql://user:password@host:port/dbname"</code>, or the location of a
+SQLite database file.</p>
+<p>For PostgreSQL, surveydown parses the URL to extract <code>host</code>, <code>port</code>,
+<code>dbname</code>, <code>user</code>, and <code>password</code>. If the password portion is a
+placeholder (e.g. <code>[YOUR-PASSWORD]</code>), you will be prompted to enter it.
+Individual parameters override values parsed from the URL.</p>
+<p>For SQLite, use <code>"sqlite://path/to/survey.sqlite"</code> or a bare path ending
+in <code>.sqlite</code> or <code>.sqlite3</code>. surveydown then writes only <code>SD_URL</code> and
+<code>SD_TABLE</code> to the <code>.env</code> file and ignores <code>host</code>, <code>port</code>, <code>dbname</code>,
+<code>user</code> and <code>password</code>. A relative path resolves against the directory
+the app runs in. If the database file is inside the project folder,
+surveydown also adds it (and the <code>-wal</code> and <code>-shm</code> files SQLite keeps
+beside it) to <code>.gitignore</code>, so survey responses don't end up in git.
+SQLite needs the 'RSQLite' package.</p></dd>
 
 
 <dt id="arg-host">host<a class="anchor" aria-label="anchor" href="#arg-host"></a></dt>
@@ -112,6 +121,9 @@ URL.</p></dd>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span>  <span class="co"># Quick setup from Supabase connection URL</span></span></span>
 <span class="r-in"><span>  <span class="fu">sd_db_config</span><span class="op">(</span>url <span class="op">=</span> <span class="st">"postgresql://postgres.ref:password@host:6543/postgres"</span><span class="op">)</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span>  <span class="co"># Store responses in a local SQLite file</span></span></span>
+<span class="r-in"><span>  <span class="fu">sd_db_config</span><span class="op">(</span>url <span class="op">=</span> <span class="st">"sqlite://data/survey.sqlite"</span><span class="op">)</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span>  <span class="co"># Update specific settings</span></span></span>
 <span class="r-in"><span>  <span class="fu">sd_db_config</span><span class="op">(</span>table <span class="op">=</span> <span class="st">"new_table"</span><span class="op">)</span></span></span>

@@ -1,6 +1,31 @@
 # Changelog
 
+## surveydown 1.5.0
+
+- New feature: Responses can be stored in a SQLite database file instead
+  of PostgreSQL, so a survey no longer needs a database server
+  ([\#287](https://github.com/surveydown-dev/surveydown/issues/287),
+  [@JosiahParry](https://github.com/JosiahParry); addresses
+  [\#252](https://github.com/surveydown-dev/surveydown/issues/252) and
+  [\#286](https://github.com/surveydown-dev/surveydown/issues/286)). Set
+  it up with `sd_db_config(url = "sqlite://data/survey.sqlite")` (a bare
+  path ending in `.sqlite` or `.sqlite3` also works), and
+  [`sd_db_connect()`](https://pkg.surveydown.org/reference/sd_db_connect.md)
+  opens the file, creating it and its folder if needed. SQLite needs the
+  ‘RSQLite’ package. The database runs in write-ahead logging (WAL) mode
+  with a 10-second busy timeout, so answers from respondents who submit
+  at the same moment take turns instead of failing. When the database
+  file is inside the project folder,
+  [`sd_db_config()`](https://pkg.surveydown.org/reference/sd_db_config.md)
+  adds it (and the `-wal` and `-shm` files SQLite keeps beside it) to
+  `.gitignore`, so responses don’t end up in git. Keep the file on
+  storage that survives redeploys and that every running copy of the app
+  shares, such as a Docker volume. On hosts that wipe an app’s files on
+  redeploy or restart, use PostgreSQL.
+
 ## surveydown 1.4.0
+
+CRAN release: 2026-11-28
 
 - New feature:
   [`sd_db_config()`](https://pkg.surveydown.org/reference/sd_db_config.md)
