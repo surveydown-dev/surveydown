@@ -1,3 +1,7 @@
+# surveydown 1.5.0
+
+- New feature: Responses can be stored in a SQLite database file instead of PostgreSQL, so a survey no longer needs a database server (#287, @JosiahParry; addresses #252 and #286). Set it up with `sd_db_config(url = "sqlite://data/survey.sqlite")` (a bare path ending in `.sqlite` or `.sqlite3` also works), and `sd_db_connect()` opens the file, creating it and its folder if needed. SQLite needs the 'RSQLite' package. The database runs in write-ahead logging (WAL) mode with a 10-second busy timeout, so answers from respondents who submit at the same moment take turns instead of failing. When the database file is inside the project folder, `sd_db_config()` adds it (and the `-wal` and `-shm` files SQLite keeps beside it) to `.gitignore`, so responses don't end up in git. Keep the file on storage that survives redeploys and that every running copy of the app shares, such as a Docker volume. On hosts that wipe an app's files on redeploy or restart, use PostgreSQL.
+
 # surveydown 1.4.0
 
 - New feature: `sd_db_config()` now accepts a `url` parameter for quick setup from a Supabase (or any PostgreSQL) connection URL, e.g. `sd_db_config(url = "postgresql://user:[YOUR-PASSWORD]@host:6543/postgres")`. The URL is parsed to extract `host`, `port`, `dbname`, and `user` automatically. If the password is a placeholder (e.g. `[YOUR-PASSWORD]`), the user is prompted to enter it. The table name is always prompted (defaulting to `"responses"`). Individual parameters still override URL-parsed values.

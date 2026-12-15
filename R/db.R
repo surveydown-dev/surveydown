@@ -43,7 +43,10 @@ parse_db_url <- function(url) {
 #'   in `.sqlite` or `.sqlite3`. surveydown then writes only `SD_URL` and
 #'   `SD_TABLE` to the `.env` file and ignores `host`, `port`, `dbname`,
 #'   `user` and `password`. A relative path resolves against the directory
-#'   the app runs in. SQLite needs the 'RSQLite' package.
+#'   the app runs in. If the database file is inside the project folder,
+#'   surveydown also adds it (and the `-wal` and `-shm` files SQLite keeps
+#'   beside it) to `.gitignore`, so survey responses don't end up in git.
+#'   SQLite needs the 'RSQLite' package.
 #' @param host Character string. Database host
 #' @param dbname Character string. Database name
 #' @param port Character string. Database port
@@ -140,6 +143,24 @@ sd_db_config <- function(
     }
 
     if (is_sqlite) {
+        # Keep the responses (and the -wal and -shm files beside them) out of
+        # git, unless the database lives outside the project folder
+        db_path <- sub("^sqlite3?://", "", url, ignore.case = TRUE)
+        db_path <- sub("^\\./", "", db_path)
+        if (fs::is_absolute_path(db_path)) {
+            db_path <- fs::path_rel(db_path, path)
+        }
+        if (!startsWith(db_path, "..")) {
+            db_entry <- paste0(db_path, "*")
+            gitignore_content <- readLines(gitignore_path, warn = FALSE)
+            if (!db_entry %in% gitignore_content) {
+                cli::cli_alert_info(
+                    "Adding {.file {db_entry}} to {.file {gitignore_path}}"
+                )
+                writeLines(c(gitignore_content, db_entry), gitignore_path)
+            }
+        }
+
         writeLines(
             c(
                 "# Database connection settings for surveydown",
@@ -282,16 +303,26 @@ sd_db_config <- function(
     invisible(current)
 }
 
-#' Connect to a PostgreSQL database for storing survey responses
+#' Connect to a database for storing survey responses
 #'
-#' Establishes a connection pool to a PostgreSQL database (e.g. Supabase) using
-#' credentials from a `.env` file. The survey operating mode (`"database"`,
-#' `"preview"`, or `"local"`) is controlled via the `mode` key under
-#' `survey-settings` in `survey.qmd`, not by this function.
+#' Establishes a connection pool to a PostgreSQL (e.g. Supabase) or SQLite
+#' database using settings from a `.env` file. The survey operating mode
+#' (`"database"`, `"preview"`, or `"local"`) is controlled via the `mode` key
+#' under `survey-settings` in `survey.qmd`, not by this function.
 #'
-#' If the `SD_URL` environment variable points to a SQLite database, the
-#' database is created if it doesn't yet exist. Additionally, WAL mode is
-#' enabled, ensuring that concurrent writes are supported.
+#' If the `SD_URL` environment variable points to a SQLite database (see the
+#' `url` argument of [sd_db_config()]), the database file and its folder are
+#' created if they don't yet exist. The database runs in write-ahead logging
+#' (WAL) mode, so answers can be read while another answer is being written.
+#' Writes still happen one at a time: a write that arrives while another is
+#' in progress waits up to 10 seconds (`busy_timeout`) for its turn instead
+#' of failing. That is plenty for survey traffic.
+#'
+#' In WAL mode, SQLite keeps recent writes in `-wal` and `-shm` files beside
+#' the database file. When the last connection closes, SQLite moves them back
+#' into the database file. So to copy the data off a server, stop the app
+#' first, or copy all three files together; copying only the database file
+#' from a running app can miss recent responses.
 #'
 #' @param env_file Character string. Path to the env file. Defaults to `".env"`.
 #' @param ignore Logical. Deprecated. Use `mode: preview` in `survey.qmd` YAML

@@ -29,7 +29,10 @@ For SQLite, use \code{"sqlite://path/to/survey.sqlite"} or a bare path ending
 in \code{.sqlite} or \code{.sqlite3}. surveydown then writes only \code{SD_URL} and
 \code{SD_TABLE} to the \code{.env} file and ignores \code{host}, \code{port}, \code{dbname},
 \code{user} and \code{password}. A relative path resolves against the directory
-the app runs in. SQLite needs the 'RSQLite' package.}
+the app runs in. If the database file is inside the project folder,
+surveydown also adds it (and the \code{-wal} and \code{-shm} files SQLite keeps
+beside it) to \code{.gitignore}, so survey responses don't end up in git.
+SQLite needs the 'RSQLite' package.}
 
 \item{host}{Character string. Database host}
 

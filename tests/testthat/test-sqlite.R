@@ -43,8 +43,49 @@ test_that("sd_db_config() writes SD_URL and SD_TABLE for a SQLite URL", {
       "SD_TABLE=answers"
     )
   )
-  expect_equal(readLines(file.path(dir, ".gitignore")), ".env")
+  expect_equal(
+    readLines(file.path(dir, ".gitignore")),
+    c(".env", "data/survey.sqlite*")
+  )
   expect_equal(Sys.getenv("SD_URL"), "sqlite://data/survey.sqlite")
+})
+
+test_that("sd_db_config() adds the SQLite file to .gitignore only once", {
+  dir <- tempfile("sd-config-")
+  dir.create(dir)
+  old_wd <- setwd(dir)
+  on.exit({
+    setwd(old_wd)
+    Sys.unsetenv(c("SD_URL", "SD_TABLE"))
+    unlink(dir, recursive = TRUE)
+  })
+  writeLines(c("*.html", ".env"), file.path(dir, ".gitignore"))
+
+  suppressMessages(sd_db_config(url = "./survey.sqlite3", table = "responses"))
+  suppressMessages(sd_db_config(url = "./survey.sqlite3", table = "responses"))
+
+  expect_equal(
+    readLines(file.path(dir, ".gitignore")),
+    c("*.html", ".env", "survey.sqlite3*")
+  )
+})
+
+test_that("sd_db_config() leaves a SQLite file outside the project out of .gitignore", {
+  dir <- tempfile("sd-config-")
+  dir.create(dir)
+  old_wd <- setwd(dir)
+  on.exit({
+    setwd(old_wd)
+    Sys.unsetenv(c("SD_URL", "SD_TABLE"))
+    unlink(dir, recursive = TRUE)
+  })
+
+  suppressMessages(sd_db_config(
+    url = "sqlite:///app/data/survey.sqlite",
+    table = "responses"
+  ))
+
+  expect_equal(readLines(file.path(dir, ".gitignore")), ".env")
 })
 
 test_that("sd_db_config() treats a bare .sqlite3 path as SQLite", {

@@ -2,7 +2,7 @@
 % Please edit documentation in R/db.R
 \name{sd_db_connect}
 \alias{sd_db_connect}
-\title{Connect to a PostgreSQL database for storing survey responses}
+\title{Connect to a database for storing survey responses}
 \usage{
 sd_db_connect(env_file = ".env", ignore = NULL, gssencmode = "auto")
 }
@@ -35,15 +35,25 @@ A list containing:
 Returns \code{NULL} if the database connection fails or \code{ignore = TRUE}.
 }
 \description{
-Establishes a connection pool to a PostgreSQL database (e.g. Supabase) using
-credentials from a \code{.env} file. The survey operating mode (\code{"database"},
-\code{"preview"}, or \code{"local"}) is controlled via the \code{mode} key under
-\code{survey-settings} in \code{survey.qmd}, not by this function.
+Establishes a connection pool to a PostgreSQL (e.g. Supabase) or SQLite
+database using settings from a \code{.env} file. The survey operating mode
+(\code{"database"}, \code{"preview"}, or \code{"local"}) is controlled via the \code{mode} key
+under \code{survey-settings} in \code{survey.qmd}, not by this function.
 }
 \details{
-If the \code{SD_URL} environment variable points to a SQLite database, the
-database is created if it doesn't yet exist. Additionally, WAL mode is
-enabled, ensuring that concurrent writes are supported.
+If the \code{SD_URL} environment variable points to a SQLite database (see the
+\code{url} argument of \code{\link[=sd_db_config]{sd_db_config()}}), the database file and its folder are
+created if they don't yet exist. The database runs in write-ahead logging
+(WAL) mode, so answers can be read while another answer is being written.
+Writes still happen one at a time: a write that arrives while another is
+in progress waits up to 10 seconds (\code{busy_timeout}) for its turn instead
+of failing. That is plenty for survey traffic.
+
+In WAL mode, SQLite keeps recent writes in \code{-wal} and \code{-shm} files beside
+the database file. When the last connection closes, SQLite moves them back
+into the database file. So to copy the data off a server, stop the app
+first, or copy all three files together; copying only the database file
+from a running app can miss recent responses.
 }
 \examples{
 if (interactive()) {
