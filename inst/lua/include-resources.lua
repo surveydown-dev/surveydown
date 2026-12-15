@@ -46,7 +46,8 @@ function Meta(meta)
         "keep_alive.js",
         "layout.js",
         "option_attr.js",
-        "progressbar.js"
+        "progressbar.js",
+        "ranking.js"
     }
 
     local css_files = {
