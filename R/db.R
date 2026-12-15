@@ -30,12 +30,23 @@ parse_db_url <- function(url) {
 #' Set up or modify database configuration settings in a .env file. These settings
 #' are used to establish database connections for storing survey responses.
 #'
-#' @param url Character string. A full PostgreSQL connection URL, e.g.
-#'   `"postgresql://user:password@host:port/dbname"`. If provided, the URL is
-#'   parsed to extract `host`, `port`, `dbname`, `user`, and `password`. If the
-#'   password portion is a placeholder (e.g. `[YOUR-PASSWORD]`), you will be
-#'   prompted to enter it. Individual parameters override values parsed from the
-#'   URL.
+#' @param url Character string. Either a full PostgreSQL connection URL, e.g.
+#'   `"postgresql://user:password@host:port/dbname"`, or the location of a
+#'   SQLite database file.
+#'
+#'   For PostgreSQL, surveydown parses the URL to extract `host`, `port`,
+#'   `dbname`, `user`, and `password`. If the password portion is a
+#'   placeholder (e.g. `[YOUR-PASSWORD]`), you will be prompted to enter it.
+#'   Individual parameters override values parsed from the URL.
+#'
+#'   For SQLite, use `"sqlite://path/to/survey.sqlite"` or a bare path ending
+#'   in `.sqlite` or `.sqlite3`. surveydown then writes only `SD_URL` and
+#'   `SD_TABLE` to the `.env` file and ignores `host`, `port`, `dbname`,
+#'   `user` and `password`. A relative path resolves against the directory
+#'   the app runs in. If the database file is inside the project folder,
+#'   surveydown also adds it (and the `-wal` and `-shm` files SQLite keeps
+#'   beside it) to `.gitignore`, so survey responses don't end up in git.
+#'   SQLite needs the 'RSQLite' package.
 #' @param host Character string. Database host
 #' @param dbname Character string. Database name
 #' @param port Character string. Database port
@@ -53,6 +64,9 @@ parse_db_url <- function(url) {
 #'
 #'   # Quick setup from Supabase connection URL
 #'   sd_db_config(url = "postgresql://postgres.ref:password@host:6543/postgres")
+#'
+#'   # Store responses in a local SQLite file
+#'   sd_db_config(url = "sqlite://data/survey.sqlite")
 #'
 #'   # Update specific settings
 #'   sd_db_config(table = "new_table")
@@ -103,6 +117,66 @@ sd_db_config <- function(
         current$user <- Sys.getenv("SD_USER", current$user)
         current$password <- Sys.getenv("SD_PASSWORD", current$password)
         current$table <- Sys.getenv("SD_TABLE", current$table)
+    }
+
+    # Add to .gitignore
+    gitignore_path <- file.path(path, ".gitignore")
+    if (file.exists(gitignore_path)) {
+        gitignore_content <- readLines(gitignore_path)
+        if (!".env" %in% gitignore_content) {
+            cli::cli_alert_info("Adding {.file .env} to {.file {gitignore_path}}")
+            write("\n.env", gitignore_path, append = TRUE)
+        }
+    } else {
+        write(".env", gitignore_path)
+    }
+
+    is_sqlite <- !is.null(url) &&
+        grepl(
+            "^sqlite3?://|\\.sqlite3?$",
+            url,
+            ignore.case = TRUE
+        )
+
+    if (is_sqlite && is.null(table)) {
+        table <- current$table
+    }
+
+    if (is_sqlite) {
+        # Keep the responses (and the -wal and -shm files beside them) out of
+        # git, unless the database lives outside the project folder
+        db_path <- sub("^sqlite3?://", "", url, ignore.case = TRUE)
+        db_path <- sub("^\\./", "", db_path)
+        if (fs::is_absolute_path(db_path)) {
+            db_path <- fs::path_rel(db_path, path)
+        }
+        if (!startsWith(db_path, "..")) {
+            db_entry <- paste0(db_path, "*")
+            gitignore_content <- readLines(gitignore_path, warn = FALSE)
+            if (!db_entry %in% gitignore_content) {
+                cli::cli_alert_info(
+                    "Adding {.file {db_entry}} to {.file {gitignore_path}}"
+                )
+                writeLines(c(gitignore_content, db_entry), gitignore_path)
+            }
+        }
+
+        writeLines(
+            c(
+                "# Database connection settings for surveydown",
+                sprintf("SD_URL=%s", url),
+                sprintf("SD_TABLE=%s", table)
+            ),
+            env_file
+        )
+        Sys.setenv(SD_URL = url, SD_TABLE = table)
+
+        cli::cli_alert_success("Database configuration updated")
+        cli::cli_h2("Current database configuration:")
+        cli::cli_text("SD_URL={url}")
+        cli::cli_text("SD_TABLE={table}")
+
+        return(invisible(list(url = url, table = table)))
     }
 
     # Parse URL if provided
@@ -204,17 +278,7 @@ sd_db_config <- function(
 
     # Write template to file
     writeLines(template, env_file)
-
-    # Add to .gitignore
-    gitignore_path <- file.path(path, ".gitignore")
-    if (file.exists(gitignore_path)) {
-        gitignore_content <- readLines(gitignore_path)
-        if (!".env" %in% gitignore_content) {
-            write("\n.env", gitignore_path, append = TRUE)
-        }
-    } else {
-        write(".env", gitignore_path)
-    }
+    Sys.unsetenv("SD_URL")
 
     cli::cli_alert_success("Database configuration updated")
 
@@ -239,12 +303,26 @@ sd_db_config <- function(
     invisible(current)
 }
 
-#' Connect to a PostgreSQL database for storing survey responses
+#' Connect to a database for storing survey responses
 #'
-#' Establishes a connection pool to a PostgreSQL database (e.g. Supabase) using
-#' credentials from a `.env` file. The survey operating mode (`"database"`,
-#' `"preview"`, or `"local"`) is controlled via the `mode` key under
-#' `survey-settings` in `survey.qmd`, not by this function.
+#' Establishes a connection pool to a PostgreSQL (e.g. Supabase) or SQLite
+#' database using settings from a `.env` file. The survey operating mode
+#' (`"database"`, `"preview"`, or `"local"`) is controlled via the `mode` key
+#' under `survey-settings` in `survey.qmd`, not by this function.
+#'
+#' If the `SD_URL` environment variable points to a SQLite database (see the
+#' `url` argument of [sd_db_config()]), the database file and its folder are
+#' created if they don't yet exist. The database runs in write-ahead logging
+#' (WAL) mode, so answers can be read while another answer is being written.
+#' Writes still happen one at a time: a write that arrives while another is
+#' in progress waits up to 10 seconds (`busy_timeout`) for its turn instead
+#' of failing. That is plenty for survey traffic.
+#'
+#' In WAL mode, SQLite keeps recent writes in `-wal` and `-shm` files beside
+#' the database file. When the last connection closes, SQLite moves them back
+#' into the database file. So to copy the data off a server, stop the app
+#' first, or copy all three files together; copying only the database file
+#' from a running app can miss recent responses.
 #'
 #' @param env_file Character string. Path to the env file. Defaults to `".env"`.
 #' @param ignore Logical. Deprecated. Use `mode: preview` in `survey.qmd` YAML
@@ -298,6 +376,38 @@ sd_db_connect <- function(
         cli::cli_alert_info(
             "No .env file found. Will attempt existing environment variables."
         )
+    }
+
+    url <- Sys.getenv("SD_URL")
+    db_path <- sub("^sqlite3?://", "", url, ignore.case = TRUE)
+    table <- Sys.getenv("SD_TABLE")
+    is_sqlite <- grepl("^sqlite3?://|\\.sqlite3?$", url, ignore.case = TRUE)
+
+    if (is_sqlite && !requireNamespace("RSQLite", quietly = TRUE)) {
+        cli::cli_abort(c(
+            "The {.pkg RSQLite} package is required to use a SQLite database.",
+            "i" = "Install it with {.code install.packages(\"RSQLite\")}."
+        ))
+    }
+
+    if (is_sqlite && table == "") {
+        table <- "responses"
+    }
+
+    if (is_sqlite) {
+        fs::dir_create(dirname(db_path))
+        pool <- pool::dbPool(
+            RSQLite::SQLite(),
+            dbname = db_path,
+            onCreate = function(conn) {
+                DBI::dbGetQuery(conn, "PRAGMA journal_mode=WAL;")
+                DBI::dbGetQuery(conn, "PRAGMA busy_timeout=10000;")
+            }
+        )
+        cli::cli_alert_success(
+            "Connected to {.file {db_path}}."
+        )
+        return(list(db = pool, table = table))
     }
 
     # Try to get all required parameters
@@ -815,10 +925,12 @@ create_table <- function(data_list, db, table) {
         DBI::dbExecute(conn, create_table_query)
 
         # Enable Row Level Security
-        DBI::dbExecute(
-            conn,
-            paste0('ALTER TABLE "', table, '" ENABLE ROW LEVEL SECURITY;')
-        )
+        if (inherits(conn, "PqConnection")) {
+            DBI::dbExecute(
+                conn,
+                paste0('ALTER TABLE "', table, '" ENABLE ROW LEVEL SECURITY;')
+            )
+        }
     })
 
     message(paste0('Table "', table, '" created in the database.'))

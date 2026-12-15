@@ -1,6 +1,37 @@
 # surveydown (development version)
 
+- New feature: `ranking` question type (#285, @Sunilshah-7). Respondents drag the options into their preferred order; the position numbers update as they drag. It works with a mouse or touch (on touch screens, drag by the handle so the page still scrolls). Usage matches `mc`: pass the options with `option`. The answer is stored as the option values in ranked order, pipe-joined (e.g., `"red|swift|fearless"`), and is restored when a respondent navigates back or refreshes. A ranking question counts as answered once the respondent has dragged at least one option.
+
+# surveydown 1.5.0
+
+- New feature: Responses can be stored in a SQLite database file instead of PostgreSQL, so a survey no longer needs a database server (#287, @JosiahParry; addresses #252 and #286). Set it up with `sd_db_config(url = "sqlite://data/survey.sqlite")` (a bare path ending in `.sqlite` or `.sqlite3` also works), and `sd_db_connect()` opens the file, creating it and its folder if needed. SQLite needs the 'RSQLite' package. The database runs in write-ahead logging (WAL) mode with a 10-second busy timeout, so answers from respondents who submit at the same moment take turns instead of failing. When the database file is inside the project folder, `sd_db_config()` adds it (and the `-wal` and `-shm` files SQLite keeps beside it) to `.gitignore`, so responses don't end up in git. Keep the file on storage that survives redeploys and that every running copy of the app shares, such as a Docker volume. On hosts that wipe an app's files on redeploy or restart, use PostgreSQL.
+
+# surveydown 1.4.0
+
 - New feature: `sd_db_config()` now accepts a `url` parameter for quick setup from a Supabase (or any PostgreSQL) connection URL, e.g. `sd_db_config(url = "postgresql://user:[YOUR-PASSWORD]@host:6543/postgres")`. The URL is parsed to extract `host`, `port`, `dbname`, and `user` automatically. If the password is a placeholder (e.g. `[YOUR-PASSWORD]`), the user is prompted to enter it. The table name is always prompted (defaulting to `"responses"`). Individual parameters still override URL-parsed values.
+
+- Enhancement: The default look of surveys has been redesigned. The page is a white sheet with quiet text, and the theme color is used for the respondent's own marks: the selected option, the focused field, progress, and the main button. Every color now derives from the Quarto theme (`--bs-body-bg`, `--bs-body-color`, `--bs-primary`), so all 25 bootswatch themes, the dark ones included, restyle the whole survey. What changed:
+    - One color drives the palette. Links and code take two colors derived from the theme color: the link's hue sits a sixth of the color wheel before it and the code's a little over a quarter after it, so the three never look alike (with the default blue, links are teal and code is rose). Changing the theme color changes all three. On a theme whose primary color is almost its page color (slate), the accent is mixed toward the text color so that selections stay visible.
+    - Questions are cards with a hairline border. An unanswered question (`highlight-unanswered`) is lightly tinted in the `highlight-color`, and the tint clears once it is answered; required and invalid questions are tinted red.
+    - `mc` and `mc_multiple` options are full-width rows. Clicking anywhere on a row selects it, and the selected row is tinted and outlined in the theme color. Radio buttons and check boxes are drawn the same in every browser.
+    - `mc_buttons` options are one joined block and `mc_multiple_buttons` options are separate buttons, so single choice and multiple choice look different. Both are centered. When the options need more than one line, they are spread evenly over the lines and every line has the same width, whatever the options are.
+    - `mc_image` and `mc_multiple_image` cards are centered and show a check mark when selected.
+    - Text, numeric, dropdown and date fields share one style, with a matching dropdown list and calendar.
+    - Sliders: the value label sits clear of the handle.
+    - Matrix questions reach the card's edges. A line under the question sets it apart from the grid, and the column headers stay in view while a long matrix scrolls. An untouched matrix is tinted like any other unanswered question, and each row turns white as it is answered. On phones a matrix stays a matrix, but each row can be read on its own: its label sits above its options, and every option shows its own name under it, so there is no header row to look up to. A matrix with more columns than fit scrolls sideways, with the row labels held in place.
+    - The Next button is solid and the Previous button is outlined. On the closing page the Previous button is on the left, Exit in the middle and Restart on the right. When the labels do not fit on one line (on a phone, or with long labels), Previous and Restart shrink to square icon buttons, and the full buttons come back when there is room.
+    - The required mark is a drawn asterisk in the top right corner of the card, and on phones in the top right corner of each matrix row.
+    - The progress bar is 6px tall (was 10px), and the preview-mode and no-database banners are readable strips that no longer wrap over the footer on phones. The preview banner is shorter: "Preview Mode — Responses NOT saved to the database."
+    - The footer has its own background shade and is lower. Long footer text now wraps instead of being cut off: a short slot keeps its line and the long ones wrap, the center slot sits in the middle of the page when there is room, and the slots stack when that makes the footer shorter.
+    - The exit and warning dialogs match the rest of the survey.
+    - Headings, lists, tables, block quotes and inline code in survey text have consistent spacing. The content column is now 720px wide (was 800px) for a more readable line length; set `--sd-content-width` in your own CSS to change it.
+    - The default theme keeps the Raleway typeface but now uses lining numerals, so numbers sit on the baseline. The font is only loaded when `theme: default` is used.
+    - A new page fades in, and all motion is turned off for respondents who ask their system to reduce motion.
+    - If you have your own CSS: the question card is now the `.question-container` element (it was the `.form-group` inside it), and the page background follows the theme's `--bs-body-bg` (set `--body-background-color` to override it).
+- Enhancement: Surveys load faster and do less work in the respondent's browser. Fonts are no longer embedded in every page; they are files in `_survey/fonts`, fetched only when used. Font Awesome's redundant script is dropped (its icons still show), answering a question restyles far less of the page, and rendering a survey starts R once instead of once per file.
+- Enhancement: The Restart button from `sd_close(show_restart = TRUE)` now asks for confirmation before it restarts the survey, as the Exit button does. The dialog's text can be changed with the new `confirm-restart` and `sure-restart` keys under `system-messages` (the `restart` key is now accepted there too).
+- Bug fix: A survey with a `date` question stopped with `missing value where TRUE/FALSE needed` when the respondent came back to the page holding it (for example Next, Previous, then Next again).
+- Bug fix: The rating label in the exit dialog showed two colons (`Rate your survey experience::`).
 
 # surveydown 1.3.0
 
@@ -8,7 +39,7 @@
 - New feature: `matrix_multiple` question type — a matrix where each row allows multiple selections (checkboxes), complementing the single-selection `matrix` type (radio buttons). Usage is identical to `matrix` (same `row` and `option` parameters); each row becomes a `<question_id>_<row_id>` sub-question stored as its own column, with multiple selections pipe-joined (e.g., `"fast|cheap"`). Row shuffling, required-question handling, and session restoration work the same as for `matrix`.
 
 - Enhancement: Sliders have been restyled. `slider` and `slider_numeric` questions now get a slim, theme-colored track with a clean circular handle and value bubble (previously ionRangeSlider shipped completely unstyled). The dense minor tick marks between positions are hidden; only the labeled major tick marks at the main breaks are shown.
-- Enhancement: `sd_reactive()` no longer warns when its expression fails simply because the questions it references are not answered yet (e.g., arithmetic on a blank value at session start). Question references (`input$x`, `all_data$x`, `sd_value()`, `sd_values()`) are extracted from the expression; if any referenced value is still blank when an error occurs, the error is treated as the expected "not answered yet" state and `""` is stored quietly. Genuine errors (all referenced values filled in, or no detectable references) still warn. For this detection to work, call `sd_value()` _inside_ the `sd_reactive()` expression rather than capturing values in local variables beforehand.
+- Enhancement: `sd_reactive()` no longer warns when its expression fails simply because the questions it references are not answered yet (e.g., arithmetic on a blank value at session start). Question references (`input$x`, `all_data$x`, `sd_value()`, `sd_values()`) are extracted from the expression; if any referenced value is still blank when an error occurs, the error is treated as the expected "not answered yet" state and `""` is stored quietly. Genuine errors (all referenced values filled in, or no detectable references) still warn. For this detection to work, call `sd_value()` *inside* the `sd_reactive()` expression rather than capturing values in local variables beforehand.
 
 - Bug fix: Navigating back to and then forward again past an answered matrix (or `matrix_multiple`) question no longer crashes the survey. The matrix parent question has no input of its own, so its stored value can be `NA`; the restoration guard now handles `NA` safely instead of erroring.
 - Bug fix: Multi-value answers (`mc_multiple`, `mc_multiple_buttons`, `daterange`, and range `slider_numeric`) are now correctly restored when a respondent navigates back to a page or refreshes. These answers are stored pipe-joined (e.g. `"red|blue"`), but the restoration logic was splitting on commas, so previously the inputs came back blank. They now split on the pipe to match how the values are stored.
@@ -50,7 +81,7 @@
 # surveydown 1.1.0
 
 - Bug fix (#246): Added a helper function that provides a vector of all preserved words that cannot be used as IDs and use it to prevent preserved IDs in `sd_store_value()`.
-- New feature (#247): `sd_values()` and `sd_value()` as new approach of accessing question values, replacing the Shiny default `input$`. `sd_values()` and `sd_value()` are able to restore user inputs from db after refreshing the page. They also accept either quoted question IDs or unquoted, so that either `sd_value(fruit)` or `sd_value("fruit")` is fine. They also support multiple parameters, which return into a vector of values. For example, `sd_value(fruit, vegetable)` returns `c("apple", "lettuce")`. sd_value()`is the alias of`sd_values()`, so they function the same.
+- New feature (#247): `sd_values()` and `sd_value()` as new approach of accessing question values, replacing the Shiny default `input$`. `sd_values()` and `sd_value()` are able to restore user inputs from db after refreshing the page. They also accept either quoted question IDs or unquoted, so that either `sd_value(fruit)` or `sd_value("fruit")` is fine. They also support multiple parameters, which return into a vector of values. For example, `sd_value(fruit, vegetable)` returns `c("apple", "lettuce")`. sd_value()` is the alias of `sd_values()`, so they function the same.
 - New feature (#248): Option shuffling supported for `mc`, `mc_buttons`, `mc_multiple`, and `mc_multiple_buttons`. Subquestion shuffling supported for `matrix`. In YAML of `survey.qmd`, 2 new keys are available: `shuffled` and `all-shuffled`. `shuffled` is used to list the question IDs of these 5 question types to have their options/subquestions randomly shuffled. `all-shuffled` is by default `false` and can be set to `true` to apply shuffling to all questions.
 - New feature (#248, continued): Indexed option shuffling. Use indexing to define what positions of options/subquestions you want to shuffle. For example, `question_id: 1-5` means to shuffle the first 5 options of the question, or the first 5 subquestions if it's a matrix question. Other supported syntax: `question_id: [1, 2, 4, 7]`, `question_id: [1-5, 8-10]`. No indexing means to shuffle all options/subquestions.
 - Breaking change: The `required-questions` and `all-questions-required` YAML keys are renamed as `required` and `all-required`, respectively.
@@ -68,7 +99,7 @@
 
 # surveydown 1.0.1
 
-- Bug fix (#243): Updated all internal templates and roxygen examples to latest UI established in v1.0.0.
+- Bug fix (#243): Updated all internal templates and roxygen examples to latest UI established in v1.0.0. 
 - Bug fix (#244): theme assignment with custom scss files in YAML now works properly, e.g. `theme: [united, custom.scss]`.
 - Progress bar update: Now users can define `barcolor` under the `theme-settings` YAML section to customize the progress bar color, accepting both text color names (over 140 supported by browser CSS) and hex color codes in 3 or 6 digits, e.g. `#FF5733` or `#F53`. If not defined, it shows `~` as the value in `settings.yml`, indicating it's using the default setting which follows the theme.
 - Documentation update: Removed the `inst/examples/` directory. Now all exported functions are documented with simple execution showcases, plus a designated template from one of the supported [templates](https://github.com/surveydown-dev).
@@ -111,7 +142,7 @@
 
 # surveydown 0.13.1
 
-- Updated citation to include _PLOS One_ publication
+- Updated citation to include *PLOS One* publication
 
 # surveydown 0.13.0
 
@@ -173,7 +204,7 @@
 # surveydown 0.11.0
 
 - Questions can now be defined using an external yml file, defaulting to `"questions.yml"`.
-- New `yml` argument in `sd_question()`, defaults to `"questions.yml"`, to allow users which yml file to use for questions. For details, refer to the [Defining Questions](https://surveydown.org/docs/defining-questions) documentation page.
+- New `yml` argument in `sd_question()`, defaults to `"questions.yml"`, to allow users which yml file to use for questions. For details, refer to the [Defining Questions](https://surveydown.org/docs/defining-questions) documentation page. 
 - Update to `sd_create_survey()`: now the the `template` argument is by default `"default"`.
 - Update to `sd_create_survey()`: new `template = "questions_yml"` option to create a survey with the `questions_yml` template.
 
@@ -282,9 +313,9 @@
 
 # surveydown 0.4.1
 
-- Modified survey rendering to move all rendered files into "\_survey" folder.
-- Export survey question metadata to "\_survey/questions.yml" file (see #132).
-- Survey content is now extracted and saved to '\_survey/pages.rds', '\_survey/head.rds', and '\_survey/questions.yml' files for faster loading.
+- Modified survey rendering to move all rendered files into "_survey" folder.
+- Export survey question metadata to "_survey/questions.yml" file (see #132).
+- Survey content is now extracted and saved to '_survey/pages.rds', '_survey/head.rds', and '_survey/questions.yml' files for faster loading.
 - Survey will load content from stored files if no changes detected in 'survey.qmd' or 'app.R' files.
 
 # surveydown 0.4.0
@@ -331,9 +362,9 @@
 # surveydown 0.3.3
 
 - Enhance: `sd_server()` now has a new parameter called `auto_scroll`. It's default to `TRUE`, which enables auto scrolling that tracks the user's input, can be turned off by changing to `FALSE`. Thanks to the contribution from [Zain Hoda](https://github.com/zainhoda1).
-- Enhance: `sd_question()` now has the `"matrix"` type.
+- Enhance: `sd_question()` now has the `"matrix"` type. 
 - Enhance: Asterisk, as an indication of required questions, is now moved to the top right corner of question containers.
-- Enhance: Replaced the default shiny alert with `sweetalert`.
+- Enhance: Replaced the default shiny alert with `sweetalert`. 
 
 # surveydown 0.3.2
 
@@ -419,12 +450,12 @@
 - Removed `sd_admin_ui()` and `sd_add_admin()` from the package.
 - Moved the surveydown.css and page_nav.js files into the R package and out of the Quarto extension.
 - Added keep alive functionality to the survey.
-- Bug fixes:
+- Bug fixes: 
   - The admin page password was looking for the `SUPABASE_PASSWORD` environment variable, but it should be `SURVEYDOWN_PASSWORD`.
   - The data fetching was not working to download the data as a CSV file in the admin page, now uses `sd_get_data()` and works.
   - The `show_if_custom` logic was not working for multiple conditions, now it does.
   - The `skip_if_custom` logic could error if a condition was `NULL` (fixed with `isTRUE()`).
-  - In `sd_config()`, items were being assigned with the `<-` operator, causing them to be deleted when the thing being assigned was `NULL`. Now changed to `=`.
+  - In `sd_config()`, items were being assigned with the ` <- ` operator, causing them to be deleted when the thing being assigned was `NULL`. Now changed to ` = `.
 
 # surveydown 0.1.0
 
@@ -467,6 +498,7 @@
 - (extension) Now the `example.qmd` survey has instructions for supabase configuration and shinyapps deployment.
 - (extension) Now the `.gitignore` file has `.Renviron` included. This file will store supabase password and is essential for shinyapps deployment. Eliminating this file from pushing to GitHub will ensure that your password is only saved locally.
 
+
 # surveydown 0.0.5
 
 - `create_survey()` changed to `sd_create_survey()` for function name consistency.
@@ -481,6 +513,7 @@
 - (extension) Questions are now encapsulated in a container that distinguishes from the descriptive texts.
 - (extension) Options of `mc_button` and `mu_multiple_buttons` types of questions are now centered.
 - Now the `surveydown::create_survey()` function will download the whole extension repo, containing the extension, an example survey, and an RStudio project.
+
 
 # surveydown 0.0.3
 

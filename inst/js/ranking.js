@@ -117,10 +117,13 @@
   // Restoration (Previous button, resumed session). Must NOT mark the
   // question as interacted -- restoring a saved answer is not a new
   // interaction, and treating it as one would advance the progress bar on
-  // page load.
+  // page load. The order is still reported, so the input holds the restored
+  // answer and a required ranking question counts as answered after a refresh.
   Shiny.addCustomMessageHandler("restoreRankingOrder", function (message) {
     var list = document.getElementById(message.id);
-    if (list) applyOrder(list, message.order);
+    if (!list) return;
+    applyOrder(list, message.order);
+    reportOrder(list);
   });
 
   // Test hook: headless browsers cannot reliably synthesize a drag gesture,
