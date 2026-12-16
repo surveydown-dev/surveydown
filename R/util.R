@@ -334,23 +334,6 @@ check_sd_server_position <- function() {
   }
 }
 
-is_self_contained <- function() {
-  metadata <- quarto::quarto_inspect("survey.qmd")
-  embedded <- metadata$formats$html$pandoc$`embed-resources`
-  if (!is.null(embedded)) {
-    if (embedded) {
-      return(TRUE)
-    }
-  }
-  self <- metadata$formats$html$pandoc$`self-contained`
-  if (!is.null(self)) {
-    if (self) {
-      return(TRUE)
-    }
-  }
-  return(FALSE)
-}
-
 include_folder <- function(folder, create = FALSE) {
   folder_exists <- dir.exists(folder)
   if (folder_exists) {
@@ -2014,8 +1997,7 @@ get_settings_yml <- function() {
   if (file.exists("survey.qmd")) {
     tryCatch(
       {
-        metadata <- quarto::quarto_inspect("survey.qmd")
-        yaml_metadata <- metadata$formats$html$metadata
+        yaml_metadata <- split_front_matter("survey.qmd")$meta
 
         # Extract all server configuration parameters if available (kebab-case only)
         settings <- list()
@@ -2048,7 +2030,7 @@ get_settings_yml <- function() {
         }
       },
       error = function(e) {
-        # If quarto inspection fails, continue with NULL
+        # If reading the front matter fails, continue with NULL
       }
     )
   }

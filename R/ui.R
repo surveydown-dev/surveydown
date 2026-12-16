@@ -50,36 +50,24 @@ sd_ui <- function() {
   needs_updating <- survey_needs_updating(paths)
 
   # When nothing changed, read the display settings from the cached
-  # '_survey/settings.yml' instead of running quarto_inspect() (a 1-3s
-  # subprocess) and rewriting settings.yml (which would bump its mtime and
-  # force run_config() to re-parse all pages). This makes app startup with
-  # a warm cache near-instant. Falls back to the full inspect path if the
-  # cached settings are missing or unreadable.
+  # '_survey/settings.yml' instead of rewriting it (which would bump its
+  # mtime and force run_config() to re-parse all pages). Falls back to
+  # reading the front matter if the cached settings are missing or
+  # unreadable.
   cached <- NULL
   if (!needs_updating) {
     cached <- read_cached_theme_settings(paths)
-  }
-
-  # The head's fonts are files in '_survey/fonts', served at FONTS_PREFIX
-  # (see move_fonts_out())
-  if (fs::dir_exists(paths$target_fonts)) {
-    shiny::addResourcePath(FONTS_PREFIX, paths$target_fonts)
   }
 
   if (!is.null(cached)) {
     barcolor <- cached$barcolor
     barposition <- cached$barposition
     footer <- cached$footer
-    head_content <- readRDS(paths$target_head)
+    deps <- readRDS(paths$target_deps)
   } else {
-    # Get metadata from the 'survey.qmd' file
-    metadata <- quarto::quarto_inspect("survey.qmd")
+    survey <- split_front_matter(paths$qmd)
+    metadata <- survey$meta
 
-    theme <- get_theme(metadata)
-    default_theme <- FALSE
-    if ("default" %in% theme) {
-      default_theme <- TRUE
-    }
     barcolor <- get_barcolor(metadata)
     barposition <- get_barposition(metadata)
     footer <- get_footer(metadata)
@@ -91,31 +79,58 @@ sd_ui <- function() {
     # Render the 'survey.qmd' file if changes detected
     if (needs_updating) {
       message("Changes detected...rendering survey files...")
-      render_survey_qmd(paths, default_theme, theme)
-
-      # Move rendered file
-      fs::file_move(paths$root_html, paths$target_html)
-
-      # Extract head content and save
-      html_content <- rvest::read_html(paths$target_html)
-      head_content <- extract_head_content(html_content, paths$target_fonts)
-      saveRDS(head_content, paths$target_head)
-      shiny::addResourcePath(FONTS_PREFIX, paths$target_fonts)
+      deps <- render_survey_qmd(paths, survey$body)
+      saveRDS(deps, paths$target_deps)
     } else {
-      # If no changes, just load head content from '_survey/head.rds'
-      head_content <- readRDS(paths$target_head)
+      deps <- readRDS(paths$target_deps)
     }
   }
 
-  # Create the UI
+  # Create the UI. The page carries no Bootstrap: one compiled Tailwind
+  # stylesheet ('tailwind.css', built from 'tools/tailwind/') sets the base,
+  # and 'surveydown.css' styles the survey on top of it.
+  pkg_version <- as.character(utils::packageVersion("surveydown"))
   shiny::tagList(
-    # Head content
     shiny::tags$head(
-      # Survey head content (filtered)
-      shiny::HTML(head_content)
+      shiny::tags$meta(
+        name = "viewport",
+        content = "width=device-width, initial-scale=1"
+      ),
+      shiny::tags$link(
+        rel = "stylesheet",
+        href = "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+      )
     ),
+    htmltools::htmlDependency(
+      name = "surveydown-css",
+      version = pkg_version,
+      src = system.file("css", package = "surveydown"),
+      stylesheet = c("tailwind.css", "surveydown.css", "default_theme.css")
+    ),
+    htmltools::htmlDependency(
+      name = "surveydown-js",
+      version = pkg_version,
+      src = system.file("js", package = "surveydown"),
+      script = c(
+        "accent.js",
+        "auto_scroll.js",
+        "cookies.js",
+        "countdown.js",
+        "highlighting.js",
+        "interaction.js",
+        "keep_alive.js",
+        "layout.js",
+        "bootstrap_shim.js",
+        "option_attr.js",
+        "progressbar.js"
+      )
+    ),
+    # The dependencies the survey's questions brought along at render time
+    # (shinyWidgets' button groups, sliders, ...)
+    deps,
     # Body content
-    shiny::fluidPage(
+    shiny::tags$div(
+      class = "container-fluid",
       shinyjs::useShinyjs(),
       shiny::tags$script("var surveydownConfig = {};"),
       if (!is.null(barcolor)) {
@@ -146,7 +161,7 @@ sd_ui <- function() {
           shiny::HTML(footer)
         )
       }
-    ) # fluidPage
+    ) # container-fluid
   ) # shiny::tagList()
 }
 
@@ -191,7 +206,7 @@ get_footer_left <- function(metadata) {
 
 get_footer_center <- function(metadata) {
   # Get the metadata safely
-  meta <- metadata$formats$html$metadata
+  meta <- metadata
   if (is.null(meta)) {
     return("")
   }
@@ -244,7 +259,7 @@ process_links <- function(text) {
 
 get_footer <- function(metadata) {
   # Get the metadata safely
-  meta <- metadata$formats$html$metadata
+  meta <- metadata
   if (is.null(meta)) {
     return("")
   }
@@ -307,8 +322,8 @@ build_footer_html <- function(footer_left, footer_center, footer_right) {
 # Read the display settings sd_ui() needs from the cached
 # '_survey/settings.yml' (written by create_settings_yaml on the last full
 # startup). Returns NULL if the file is missing, unreadable, or lacks the
-# theme-settings section, in which case the caller falls back to running
-# quarto_inspect() on survey.qmd.
+# theme-settings section, in which case the caller falls back to reading
+# the front matter of survey.qmd.
 read_cached_theme_settings <- function(paths) {
   if (!fs::file_exists(paths$target_settings)) {
     return(NULL)
@@ -342,17 +357,11 @@ read_cached_theme_settings <- function(paths) {
 # Helper function to get YAML values (kebab-case only)
 # Supports hierarchical structure with theme-settings and survey-settings
 get_yaml_value <- function(metadata, key) {
-  # Safety check: ensure metadata structure exists
-  if (
-    is.null(metadata) ||
-      is.null(metadata$formats) ||
-      is.null(metadata$formats$html) ||
-      is.null(metadata$formats$html$metadata)
-  ) {
+  if (is.null(metadata)) {
     return(NULL)
   }
 
-  yaml_data <- metadata$formats$html$metadata
+  yaml_data <- metadata
 
   # Define parameter categories (kebab-case only)
   theme_params <- c(
@@ -472,7 +481,7 @@ get_system_language <- function(metadata) {
 }
 
 get_language <- function(metadata) {
-  language <- metadata$formats$html$metadata$language
+  language <- metadata$language
   if (is.null(language)) {
     return(NULL)
   }
@@ -570,11 +579,32 @@ find_all_yaml_files <- function() {
   return(unique(yaml_files))
 }
 
+# Read 'survey.qmd' and split it into its front matter, parsed as YAML 1.2
+# with yaml12 (as Quarto parsed it: `yes` stays a string), and its body. The
+# body keeps a blank line for each front-matter line, so line numbers in
+# render errors match the file.
+split_front_matter <- function(path) {
+  lines <- readLines(path, encoding = "UTF-8", warn = FALSE)
+  fences <- which(trimws(lines) == "---")
+  if (length(fences) < 2 || fences[1] != 1) {
+    return(list(meta = list(), body = lines))
+  }
+  end <- fences[2]
+  meta <- NULL
+  if (end > 2) {
+    meta <- yaml12::parse_yaml(lines[2:(end - 1)])
+  }
+  if (is.null(meta)) {
+    meta <- list()
+  }
+  list(meta = meta, body = c(rep("", end), lines[-seq_len(end)]))
+}
+
 survey_needs_updating <- function(paths) {
   # Re-render if any of the target files are missing
   # (a missing settings.yml alone doesn't require a re-render: the
-  # quarto_inspect fallback path in sd_ui() recreates it)
-  targets <- c(paths$target_html, paths$target_head, paths$target_fonts)
+  # front-matter path in sd_ui() recreates it)
+  targets <- c(paths$target_html, paths$target_deps)
   if (any(!fs::file_exists(targets))) {
     return(TRUE)
   }
@@ -615,132 +645,78 @@ survey_needs_updating <- function(paths) {
   return(FALSE)
 }
 
-render_survey_qmd <- function(paths, default_theme = TRUE, theme = NULL) {
-  # Copy lua filter to local folder
-  lua_file <- 'surveydown.lua'
-  fs::file_copy(
-    system.file("lua/include-resources.lua", package = "surveydown"),
-    lua_file,
-    overwrite = TRUE
-  )
-
-  # Read YAML front matter to check for existing execute options
-  yaml_meta <- rmarkdown::yaml_front_matter(paths$qmd)
-
-  # Set implicit defaults for echo and warning if not explicitly set by user
-  render_metadata <- list(default_theme = default_theme)
-
-  # Add theme to render_metadata if provided
-  # This allows themes defined under theme-settings to be applied by Quarto
-  if (!is.null(theme) && !all(theme == "default")) {
-    render_metadata$theme <- theme
-  }
-
-  # Check if execute options need to be set
-  if (
-    is.null(yaml_meta$echo) &&
-      (is.null(yaml_meta$execute) || is.null(yaml_meta$execute$echo))
-  ) {
-    if (is.null(render_metadata$execute)) {
-      render_metadata$execute <- list()
+# Render the body of 'survey.qmd' (front matter removed) to
+# '_survey/survey.html' with litedown, and return the HTML dependencies the
+# survey's questions brought along. No Quarto, Pandoc or Lua filter is
+# involved: litedown runs the R chunks and cmark-gfm turns the markdown into
+# an HTML fragment.
+render_survey_qmd <- function(paths, body) {
+  # Shorthand page syntax: a line '--- page_id' starts a page that runs until
+  # the next one. Each becomes a '::: {.sd_page id=page_id}' div.
+  starts <- grep("^---[ \t]+[A-Za-z0-9_-]+[ \t]*$", body)
+  if (length(starts) > 0) {
+    if (any(grepl("^:::+[ \t]*\\{[^}]*\\.sd[-_]page", body))) {
+      stop(
+        "Mixed use of old fence syntax (::: {.sd_page}) and new shorthand ",
+        "syntax (--- pageid). Please use only one style throughout your ",
+        "survey.qmd file."
+      )
     }
-    render_metadata$execute$echo <- FALSE
+    ids <- trimws(sub("^---", "", body[starts]))
+    body[starts] <- paste0(
+      c("", rep(":::\n\n", length(starts) - 1)),
+      "::: {.sd_page id=",
+      ids,
+      "}"
+    )
+    body <- c(body, "", ":::")
   }
 
-  if (
-    is.null(yaml_meta$warning) &&
-      (is.null(yaml_meta$execute) || is.null(yaml_meta$execute$warning))
-  ) {
-    if (is.null(render_metadata$execute)) {
-      render_metadata$execute <- list()
-    }
-    render_metadata$execute$warning <- FALSE
-  }
+  # Chunks show no code, warnings or messages unless a chunk asks for them
+  old <- litedown::reactor(echo = FALSE, warning = FALSE, message = FALSE)
+  on.exit(litedown::reactor(old), add = TRUE)
 
-  # Render the survey.qmd file
-  quarto::quarto_render(
-    input = paths$qmd,
-    metadata = render_metadata,
-    pandoc_args = c(
-      "--embed-resources",
-      "--lua-filter=surveydown.lua"
-    ),
-    # Turn off quiet mode to capture output
-    quiet = FALSE
+  # The record_print() methods below collect each question's dependencies
+  # here while the chunks run
+  render_state$deps <- list()
+  md <- litedown::fuse(
+    text = body,
+    output = "markdown",
+    envir = new.env(parent = globalenv()),
+    quiet = TRUE
   )
-
-  # Delete lua file from root folder
-  if (file.exists(lua_file)) {
-    fs::file_delete(lua_file)
-  }
-}
-
-extract_head_content <- function(html_content, fonts_dir) {
-  # Head content from the rendered 'survey.html' file
-  head_content <- html_content |>
-    rvest::html_element("head") |>
-    rvest::html_children() |>
-    sapply(as.character) |>
-    paste(collapse = "\n")
-  move_fonts_out(head_content, fonts_dir)
-}
-
-# Where the browser finds the files move_fonts_out() writes
-FONTS_PREFIX <- "sd-fonts"
-
-# The render embeds every font the page names (the theme's typeface, Quarto's
-# and Font Awesome's icon fonts), and the head went out with every page load:
-# megabytes, most of it never drawn. Each embedded font is written to a file
-# in `dir` instead, and the head points to it, so a browser fetches a font
-# only when the page draws with it, and keeps it. A file is named by its
-# content: a font embedded several times is one file.
-move_fonts_out <- function(head, dir) {
-  if (fs::dir_exists(dir)) {
-    fs::dir_delete(dir)
-  }
-  fs::dir_create(dir)
-  uri <- "url\\(([\"']?)data:[^;,)]*(?:;[^;,)]*)*;base64,([A-Za-z0-9+/=]+)\\1\\)"
-  to_file <- function(u) {
-    bytes <- jsonlite::base64_dec(sub(uri, "\\2", u, perl = TRUE))
-    tmp <- file.path(dir, "font.tmp")
-    writeBin(bytes, tmp)
-    name <- paste0(substr(unname(tools::md5sum(tmp)), 1, 16), ".", font_extension(bytes))
-    if (fs::file_exists(file.path(dir, name))) {
-      fs::file_delete(tmp)
-    } else {
-      fs::file_move(tmp, file.path(dir, name))
-    }
-    sprintf('url("%s/%s")', FONTS_PREFIX, name)
-  }
-  # Only the sources of @font-face rules; a block holds no braces
-  faces <- gregexpr("@font-face\\s*\\{[^}]*\\}", head, perl = TRUE)
-  regmatches(head, faces) <- list(vapply(
-    regmatches(head, faces)[[1]],
-    function(face) {
-      found <- gregexpr(uri, face, perl = TRUE)
-      regmatches(face, found) <- list(vapply(
-        regmatches(face, found)[[1]],
-        to_file,
-        character(1)
-      ))
-      face
-    },
-    character(1)
-  ))
-  head
-}
-
-# A font file's kind, from its first bytes
-font_extension <- function(bytes) {
-  magic <- rawToChar(bytes[1:4][bytes[1:4] != as.raw(0)])
-  switch(
-    magic,
-    wOF2 = "woff2",
-    wOFF = "woff",
-    OTTO = "otf",
-    "ttf"
+  html <- litedown::mark(
+    text = md,
+    options = list(template = FALSE, js_highlight = FALSE, js_math = FALSE)
   )
+  writeLines(
+    c("<!DOCTYPE html>", "<html>", "<body>", html, "</body>", "</html>"),
+    paths$target_html,
+    useBytes = TRUE
+  )
+  htmltools::resolveDependencies(render_state$deps)
 }
+
+# The dependencies of the tags printed while 'survey.qmd' renders
+render_state <- new.env()
+
+# litedown prints a chunk's value with xfun::record_print(), which knows
+# nothing of htmltools: without these methods a question comes out as
+# escaped text. They write the tags as a raw HTML block and keep their
+# dependencies. The '{=html}' fence matters: a bare HTML block ends at its
+# first blank line, and the rest of a script after one turns into a code
+# block.
+#' @exportS3Method xfun::record_print shiny.tag
+record_print.shiny.tag <- function(x, ...) {
+  render_state$deps <- c(render_state$deps, htmltools::findDependencies(x))
+  xfun::new_record(xfun::fenced_block(as.character(x), "=html"), "asis")
+}
+
+#' @exportS3Method xfun::record_print shiny.tag.list
+record_print.shiny.tag.list <- record_print.shiny.tag
+
+#' @exportS3Method xfun::record_print html
+record_print.html <- record_print.shiny.tag
 
 #' Create a survey question
 #'

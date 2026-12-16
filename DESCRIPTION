@@ -40,11 +40,10 @@ Imports:
     fs,
     htmltools,
     jsonlite,
+    litedown,
     markdown,
     miniUI,
     pool,
-    quarto,
-    rmarkdown,
     RPostgres,
     rstudioapi,
     rvest,
@@ -53,8 +52,10 @@ Imports:
     shinyWidgets,
     tools,
     utils,
+    xfun,
     xml2,
-    yaml
+    yaml,
+    yaml12
 Suggests:
     glue,
     knitr,

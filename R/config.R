@@ -224,7 +224,7 @@ run_config <- function() {
       paths$target_html,
       "\n",
       "  ",
-      paths$target_head,
+      paths$target_deps,
       "\n",
       "  ",
       paths$target_pages,
@@ -330,12 +330,10 @@ get_paths <- function() {
   paths <- list(
     qmd = "survey.qmd",
     app = "app.R",
-    root_html = "survey.html",
     msg = "messages.yml", # User-provided custom messages (root folder)
     target_html = file.path(target_folder, "survey.html"),
     target_pages = file.path(target_folder, "pages.rds"),
-    target_head = file.path(target_folder, "head.rds"),
-    target_fonts = file.path(target_folder, "fonts"),
+    target_deps = file.path(target_folder, "deps.rds"),
     target_questions = file.path(target_folder, "questions.yml"),
     target_settings = file.path(target_folder, "settings.yml") # Contains merged messages
   )
@@ -792,7 +790,7 @@ create_settings_yaml <- function(paths, metadata) {
         }
 
         # Warn about invalid snake_case keys in YAML (theme-settings, survey-settings)
-        yaml_data <- metadata$formats$html$metadata
+        yaml_data <- metadata
         if (!is.null(yaml_data)) {
           # Check for snake_case keys in theme-settings
           if (!is.null(yaml_data$`theme-settings`)) {

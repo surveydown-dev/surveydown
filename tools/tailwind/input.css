@@ -1,0 +1,267 @@
+/* Source of inst/css/tailwind.css: the base every survey page stands on, in
+   place of Bootstrap. Rebuild after editing:
+
+     npx @tailwindcss/cli@4.1.11 -i tools/tailwind/input.css \
+       -o inst/css/tailwind.css --minify
+
+   It holds Tailwind's reset (preflight) and theme variables, the page's
+   base typography, and the parts of Bootstrap that Shiny's and shinyWidgets'
+   markup still expects (form groups, buttons, the modal's frame). Every rule
+   sits in a cascade layer, so surveydown.css, which is unlayered, wins over
+   all of it. */
+
+@layer theme, base, components;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.6;
+    color: var(--sd-ink, var(--color-gray-900));
+    background-color: var(--sd-paper, var(--color-white));
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    margin: 1.5rem 0 0.75rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  h1 { font-size: var(--text-3xl); }
+  h2 { font-size: var(--text-2xl); }
+  h3 { font-size: var(--text-xl); }
+  h4 { font-size: var(--text-lg); }
+  h5, h6 { font-size: var(--text-base); }
+
+  p, ul, ol, dl, blockquote, pre, table, figure {
+    margin: 0 0 1rem;
+  }
+
+  ul, ol {
+    padding-left: 1.5rem;
+  }
+  ul { list-style: disc; }
+  ol { list-style: decimal; }
+  li + li { margin-top: 0.25rem; }
+
+  a {
+    color: var(--sd-link, var(--color-blue-700));
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  strong, b { font-weight: 700; }
+  em, i { font-style: italic; }
+
+  code, kbd, pre, samp {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+  }
+  pre {
+    overflow-x: auto;
+    padding: 0.75rem 1rem;
+    border-radius: var(--radius-md);
+    background: var(--sd-code-bg, var(--color-gray-100));
+  }
+
+  blockquote {
+    padding-left: 1rem;
+    border-left: 3px solid var(--sd-line-strong, var(--color-gray-300));
+    color: var(--sd-ink-soft, var(--color-gray-600));
+  }
+
+  hr {
+    margin: 1.5rem 0;
+    border-top: 1px solid var(--sd-line, var(--color-gray-200));
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th, td {
+    padding: 0.5rem;
+    text-align: left;
+    border-bottom: 1px solid var(--sd-line, var(--color-gray-200));
+  }
+  th { font-weight: 600; }
+
+  /* Preflight makes every image a block; inline images stay inline */
+  img {
+    display: inline-block;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+}
+
+@layer components {
+  /* The page frame sd_ui() builds */
+  .container-fluid {
+    width: 100%;
+    margin-inline: auto;
+    padding-inline: 1rem;
+  }
+
+  /* Form controls in Shiny's markup */
+  .form-group,
+  .shiny-input-container {
+    margin-bottom: 1rem;
+  }
+  .shiny-input-container:not(.shiny-input-container-inline) {
+    width: 100%;
+    max-width: 100%;
+  }
+  .control-label {
+    display: inline-block;
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+  }
+  .form-control {
+    display: block;
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    font: inherit;
+    color: inherit;
+    background-color: var(--sd-card, var(--color-white));
+    border: 1px solid var(--sd-line-strong, var(--color-gray-300));
+    border-radius: var(--radius-md);
+  }
+  .radio,
+  .checkbox {
+    display: block;
+    margin-block: 0.5rem;
+  }
+  .radio label,
+  .checkbox label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+  }
+  .radio-inline,
+  .checkbox-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-right: 1rem;
+  }
+  .help-block {
+    display: block;
+    margin-top: 0.25rem;
+    color: var(--sd-ink-soft, var(--color-gray-600));
+  }
+
+  /* Buttons, including shinyWidgets' button groups */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    font: inherit;
+    line-height: 1.5;
+    cursor: pointer;
+    user-select: none;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+  }
+  .btn:disabled,
+  .btn.disabled {
+    opacity: 0.65;
+    pointer-events: none;
+  }
+  .btn-group,
+  .btn-group-vertical {
+    position: relative;
+    display: inline-flex;
+  }
+  .btn-group-vertical {
+    flex-direction: column;
+  }
+  /* The radio or checkbox inside a button is the button's state, not
+     something to draw */
+  [data-toggle="buttons"] .btn input[type="radio"],
+  [data-toggle="buttons"] .btn input[type="checkbox"] {
+    position: absolute;
+    clip: rect(0, 0, 0, 0);
+    pointer-events: none;
+  }
+
+  /* The modal frame for Shiny's modalDialog() (opened by modal.js) */
+  .modal-open {
+    overflow: hidden;
+  }
+  .modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1050;
+    overflow-x: hidden;
+    overflow-y: auto;
+    outline: 0;
+  }
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1040;
+  }
+  .modal-dialog {
+    position: relative;
+    width: auto;
+  }
+  .modal-content {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background-clip: padding-box;
+  }
+
+  /* litedown's callouts: '::: callout-tip' and its siblings */
+  :is(.callout-tip, .callout-note, .callout-caution, .callout-warning,
+      .callout-important, .callout-example) {
+    --callout: var(--color-sky-600);
+    margin: 0 0 1rem;
+    padding: 0.75rem 1rem;
+    border-left: 4px solid var(--callout);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--callout) 8%, var(--sd-paper, white));
+  }
+  .callout-tip { --callout: var(--color-emerald-600); }
+  .callout-caution,
+  .callout-warning { --callout: var(--color-amber-500); }
+  .callout-important { --callout: var(--color-red-600); }
+  .callout-example { --callout: var(--color-violet-600); }
+  :is(.callout-tip, .callout-note, .callout-caution, .callout-warning,
+      .callout-important, .callout-example) > :last-child {
+    margin-bottom: 0;
+  }
+
+  /* Helpers Shiny's and Bootstrap's markup name */
+  .sr-only,
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .hidden,
+  .d-none {
+    display: none !important;
+  }
+  .img-fluid {
+    max-width: 100%;
+    height: auto;
+  }
+}
