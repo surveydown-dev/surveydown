@@ -335,7 +335,7 @@ check_sd_server_position <- function() {
 }
 
 is_self_contained <- function() {
-  metadata <- quarto::quarto_inspect("survey.qmd")
+  metadata <- quarto_inspect("survey.qmd")
   embedded <- metadata$formats$html$pandoc$`embed-resources`
   if (!is.null(embedded)) {
     if (embedded) {
@@ -2014,7 +2014,7 @@ get_settings_yml <- function() {
   if (file.exists("survey.qmd")) {
     tryCatch(
       {
-        metadata <- quarto::quarto_inspect("survey.qmd")
+        metadata <- quarto_inspect("survey.qmd")
         yaml_metadata <- metadata$formats$html$metadata
 
         # Extract all server configuration parameters if available (kebab-case only)

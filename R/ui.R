@@ -49,6 +49,23 @@ sd_ui <- function() {
 
   needs_updating <- survey_needs_updating(paths)
 
+  # Quarto is a build-time tool. Where it isn't installed (e.g., a deployed
+  # app on a server), run from the pre-built '_survey' folder whenever it is
+  # complete, even if file timestamps suggest a rebuild: a deployment or a
+  # fresh package install changes mtimes without changing the survey.
+  if (needs_updating && !quarto_available()) {
+    if (survey_cache_complete(paths)) {
+      message(
+        "Quarto not found: serving the pre-built survey in '_survey/'. ",
+        "If you edited survey.qmd, install Quarto and run the app again ",
+        "to rebuild it."
+      )
+      needs_updating <- FALSE
+    } else {
+      stop_no_quarto()
+    }
+  }
+
   # When nothing changed, read the display settings from the cached
   # '_survey/settings.yml' instead of running quarto_inspect() (a 1-3s
   # subprocess) and rewriting settings.yml (which would bump its mtime and
@@ -73,7 +90,7 @@ sd_ui <- function() {
     head_content <- readRDS(paths$target_head)
   } else {
     # Get metadata from the 'survey.qmd' file
-    metadata <- quarto::quarto_inspect("survey.qmd")
+    metadata <- quarto_inspect("survey.qmd")
 
     theme <- get_theme(metadata)
     default_theme <- FALSE
@@ -570,6 +587,14 @@ find_all_yaml_files <- function() {
   return(unique(yaml_files))
 }
 
+# TRUE if '_survey/' holds everything sd_ui() and run_config() need to run
+# the survey without Quarto: the rendered HTML, the extracted head, and the
+# cached settings (with the theme settings sd_ui() reads).
+survey_cache_complete <- function(paths) {
+  targets <- c(paths$target_html, paths$target_head, paths$target_settings)
+  all(fs::file_exists(targets)) && !is.null(read_cached_theme_settings(paths))
+}
+
 survey_needs_updating <- function(paths) {
   # Re-render if any of the target files are missing
   # (a missing settings.yml alone doesn't require a re-render: the
@@ -658,7 +683,7 @@ render_survey_qmd <- function(paths, default_theme = TRUE, theme = NULL) {
   }
 
   # Render the survey.qmd file
-  quarto::quarto_render(
+  quarto_render(
     input = paths$qmd,
     metadata = render_metadata,
     pandoc_args = c(

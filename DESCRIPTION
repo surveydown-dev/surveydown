@@ -43,7 +43,6 @@ Imports:
     markdown,
     miniUI,
     pool,
-    quarto,
     rmarkdown,
     RPostgres,
     rstudioapi,
@@ -61,6 +60,8 @@ Suggests:
     leaflet,
     RSQLite,
     testthat
+SystemRequirements: Quarto command-line tool (<https://quarto.org>),
+    needed only to build surveys, not to run a deployed survey
 Encoding: UTF-8
 LazyData: true
 Roxygen: list(markdown = TRUE)
