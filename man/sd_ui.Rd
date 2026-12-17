@@ -25,6 +25,29 @@ The function reads the following settings from the survey.qmd YAML header:
 If \code{barcolor} is not specified or is \code{NULL}, the default theme color will be
 used. If \code{barposition} is not specified, it defaults to 'top'.
 }
+\section{When the survey is rebuilt}{
+
+The survey is rendered once, and the app then runs from the \verb{_survey}
+folder. It is rendered again when the contents of any file in the project
+folder change. Hidden files, \code{app.R}, response data (\code{preview_data.csv},
+\code{local_data.csv} and SQLite databases), log files, and folders such as
+\code{renv} and \code{rsconnect} don't count. To leave out more files, list them in a
+file named \code{.surveyignore} in the project folder, one per line:
+
+\preformatted{
+# Lines starting with # are comments
+notes.docx
+*.xlsx
+drafts/
+data/raw_*.csv
+}
+
+\code{*} stands for any characters in a name and \verb{?} for one. A name without a
+slash matches in every folder; one with a slash inside it is a path from the
+project folder. Use this for files that your app writes while it runs, or
+the survey is rebuilt each time they change.
+}
+
 \examples{
 if (interactive()) {
   library(surveydown)

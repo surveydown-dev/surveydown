@@ -17,6 +17,27 @@
 #' If `barcolor` is not specified or is `NULL`, the default theme color will be
 #' used. If `barposition` is not specified, it defaults to 'top'.
 #'
+#' @section When the survey is rebuilt:
+#' The survey is rendered once, and the app then runs from the `_survey`
+#' folder. It is rendered again when the contents of any file in the project
+#' folder change. Hidden files, `app.R`, response data (`preview_data.csv`,
+#' `local_data.csv` and SQLite databases), log files, and folders such as
+#' `renv` and `rsconnect` don't count. To leave out more files, list them in a
+#' file named `.surveyignore` in the project folder, one per line:
+#'
+#' \preformatted{
+#' # Lines starting with # are comments
+#' notes.docx
+#' *.xlsx
+#' drafts/
+#' data/raw_*.csv
+#' }
+#'
+#' `*` stands for any characters in a name and `?` for one. A name without a
+#' slash matches in every folder; one with a slash inside it is a path from the
+#' project folder. Use this for files that your app writes while it runs, or
+#' the survey is rebuilt each time they change.
+#'
 #' @examples
 #' if (interactive()) {
 #'   library(surveydown)
@@ -504,27 +525,78 @@ get_show_previous <- function(metadata) {
   return(parse_yaml_boolean(show_previous))
 }
 
-# Folders whose files are never part of a survey: the build itself, package
-# libraries, deployment records. They can hold many YAML files, and differ
-# between the machine a survey is built on and the server it runs on.
-NON_SURVEY_FOLDERS <- c(
-  "_survey", "renv", "packrat", "rsconnect", "node_modules", "venv"
+# Files whose changes never call for a rebuild, written as in '.surveyignore'
+NON_SURVEY_FILES <- c(
+  # What a build writes
+  "_survey/", "survey_files/", "survey_cache/", "/survey.html",
+  "/surveydown.lua",
+  # Not part of the build: run_config() tracks it (see parsed_fingerprint())
+  "/app.R",
+  # What a running survey writes
+  "preview_data.csv", "local_data.csv", "*.log",
+  "*.sqlite", "*.sqlite3", "*.db", "*-wal", "*-shm", "*-journal",
+  # Package libraries, deployment records and editor files
+  "renv/", "packrat/", "node_modules/", "venv/", "rsconnect/",
+  "manifest.json", "*.Rproj", "~$*"
 )
 
-# Every YAML file in the project, except in NON_SURVEY_FOLDERS and hidden
-# folders. This leaves out known folders rather than listing known files: a
-# file tracked for nothing costs a rebuild, but a file missed means the
-# survey silently keeps running an old build.
-find_all_yaml_files <- function() {
-  pattern <- "\\.(yml|yaml)$"
-  entries <- list.files(".")
+# Every file in the project that a rebuild may depend on: all of them, except
+# hidden files, NON_SURVEY_FILES, and what the user's '.surveyignore' lists.
+# Files are left out by name rather than picked by name: a file tracked for
+# nothing costs a rebuild, but a file missed means the survey silently keeps
+# running an old build.
+find_survey_files <- function(dir = NULL, patterns = ignore_patterns()) {
+  entries <- list.files(if (is.null(dir)) "." else dir)
+  if (!is.null(dir)) {
+    entries <- file.path(dir, entries)
+  }
   is_dir <- dir.exists(entries)
-  folders <- setdiff(entries[is_dir], NON_SURVEY_FOLDERS)
-  c(
-    grep(pattern, entries[!is_dir], value = TRUE),
-    if (length(folders) > 0) {
-      list.files(folders, pattern, recursive = TRUE, full.names = TRUE)
-    }
+  entries <- entries[!is_ignored(entries, patterns, is_dir)]
+  is_dir <- dir.exists(entries)
+  # Ignored folders are never opened: a package library holds many files
+  nested <- lapply(entries[is_dir], find_survey_files, patterns = patterns)
+  c(entries[!is_dir], unlist(nested))
+}
+
+ignore_patterns <- function() {
+  user <- character(0)
+  if (file.exists(".surveyignore")) {
+    user <- trimws(readLines(".surveyignore", warn = FALSE))
+    user <- user[nzchar(user) & !startsWith(user, "#")]
+  }
+  c(NON_SURVEY_FILES, user)
+}
+
+# TRUE for each path that a pattern matches. A pattern that ends in a slash
+# matches only folders. One with a slash elsewhere is a path from the project
+# folder; any other matches a name in every folder.
+is_ignored <- function(paths, patterns, is_dir = FALSE) {
+  ignored <- rep(FALSE, length(paths))
+  for (pattern in patterns) {
+    folders_only <- endsWith(pattern, "/")
+    pattern <- sub("/+$", "", pattern)
+    anchored <- grepl("/", pattern, fixed = TRUE)
+    pattern <- sub("^\\.?/+", "", pattern)
+    regex <- gsub("([][{}()+^$|\\\\.])", "\\\\\\1", pattern)
+    regex <- gsub("?", "[^/]", gsub("*", "[^/]*", regex, fixed = TRUE), fixed = TRUE)
+    target <- if (anchored) paths else basename(paths)
+    ignored <- ignored |
+      (grepl(paste0("^", regex, "$"), target) & (is_dir | !folders_only))
+  }
+  ignored
+}
+
+# TRUE for each file that is ignored itself or sits in an ignored folder
+is_ignored_file <- function(files, patterns = ignore_patterns()) {
+  vapply(
+    files,
+    function(file) {
+      parts <- strsplit(file, "/", fixed = TRUE)[[1]]
+      levels <- Reduce(file.path, parts, accumulate = TRUE)
+      any(is_ignored(levels, patterns, seq_along(levels) < length(levels)))
+    },
+    logical(1),
+    USE.NAMES = FALSE
   )
 }
 
@@ -533,9 +605,9 @@ find_all_yaml_files <- function() {
 build_survey <- function(paths) {
   message("Changes detected...rendering survey files...")
 
-  # Taken before rendering, so an edit made while the survey renders is
+  # Taken before rendering, so an edit made to survey.qmd while it renders is
   # still seen as a change at the next start
-  fingerprint <- survey_fingerprint(paths)
+  qmd_hash <- hash_file(paths$qmd)
 
   # Drop the records of the last build first, so a build that fails halfway
   # is not taken for a finished one, and the pages are parsed again
@@ -564,7 +636,11 @@ build_survey <- function(paths) {
   head_content <- extract_head_content(html_content, paths$target_fonts)
   saveRDS(head_content, paths$target_head)
 
-  # Last, record what this build was made from (see find_build_problem())
+  # Last, record what this build was made from (see find_build_problem()).
+  # The other files are read now: the survey's code may write some of them
+  # while it renders, which would otherwise call for a rebuild at every start.
+  fingerprint <- survey_fingerprint(paths)
+  fingerprint$files[[paths$qmd]] <- qmd_hash
   write_fingerprint(fingerprint, paths$target_build)
 }
 
@@ -599,16 +675,16 @@ find_build_problem <- function(paths) {
 
   current <- survey_fingerprint(paths)
 
-  # The survey's content changed (survey.qmd or any YAML file)
-  if (!identical(built$files, current$files)) {
-    files <- union(names(built$files), names(current$files))
-    changed <- files[!mapply(
-      identical,
-      built$files[files],
-      current$files[files]
-    )]
+  # The survey's files changed
+  changed <- find_changed_files(built$files, current$files, paths)
+  if (length(changed) > 0) {
+    shown <- utils::head(changed, 10)
+    more <- length(changed) - length(shown)
     return(paste0(
-      "Changed since the last build: ", paste(changed, collapse = ", "), "."
+      "Changed since the last build: ",
+      paste(shown, collapse = ", "),
+      if (more > 0) paste0(" and ", more, " more"),
+      "."
     ))
   }
 
@@ -633,9 +709,26 @@ find_build_problem <- function(paths) {
   NULL
 }
 
-# What a build depends on: survey.qmd and the project's YAML files
+# Files that differ between the last build and now. A server often lacks files
+# that weren't deployed, or has some of its own, so in a hosted app
+# (non-interactive) a file that was only added or removed doesn't count,
+# unless it is one that the build reads without survey.qmd naming it.
+find_changed_files <- function(built, current, paths, hosted = !interactive()) {
+  # Files ignored since the last build no longer count
+  built <- built[names(built) == paths$qmd | !is_ignored_file(names(built))]
+  both <- intersect(names(built), names(current))
+  edited <- both[!mapply(identical, built[both], current[both])]
+  moved <- setdiff(union(names(built), names(current)), both)
+  if (hosted) {
+    config <- "^(_quarto.*|_metadata|_brand|messages)\\.ya?ml$"
+    moved <- moved[grepl(config, basename(moved))]
+  }
+  c(edited, moved)
+}
+
+# What a build depends on: survey.qmd and the project's other files
 survey_fingerprint <- function(paths) {
-  fingerprint_files(c(paths$qmd, find_all_yaml_files()))
+  fingerprint_files(c(paths$qmd, find_survey_files()))
 }
 
 # What the parsed pages and questions depend on: the build, its settings,
@@ -644,19 +737,32 @@ parsed_fingerprint <- function(paths) {
   fingerprint_files(c(paths$app, paths$target_build, paths$target_settings))
 }
 
-# The surveydown version and a hash of each file. Line endings are left out
-# of the hash (git may change them between machines), and the files are
-# sorted the same way in every locale.
+# The surveydown version and a hash of each file. The files are sorted the
+# same way in every locale.
 fingerprint_files <- function(files) {
   files <- sort(unique(files[file.exists(files)]), method = "radix")
-  hashes <- lapply(files, function(file) {
-    bytes <- readBin(file, "raw", file.size(file))
-    cli::hash_raw_md5(bytes[bytes != as.raw(13)])
-  })
   list(
     surveydown = as.character(utils::packageVersion("surveydown")),
-    files = stats::setNames(hashes, files)
+    files = stats::setNames(lapply(files, hash_file), files)
   )
+}
+
+# Line endings are left out of the hash, since git may change them between
+# machines. Large files are hashed as they are, without reading them into
+# memory.
+hash_file <- function(file) {
+  size <- file.size(file)
+  if (is.na(size) || size > 10e6) {
+    return(unname(tools::md5sum(file)))
+  }
+  bytes <- tryCatch(
+    suppressWarnings(readBin(file, "raw", size)),
+    error = function(e) NULL
+  )
+  if (is.null(bytes)) {
+    return("unreadable")
+  }
+  cli::hash_raw_md5(bytes[bytes != as.raw(13)])
 }
 
 write_fingerprint <- function(fingerprint, path) {

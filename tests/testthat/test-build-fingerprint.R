@@ -13,6 +13,8 @@ local_survey <- function() {
   writeLines(c("---", "title: x", "---", "Hello"), "survey.qmd")
   writeLines("library(surveydown)", "app.R")
   writeLines("a: 1", "_quarto.yml")
+  dir.create("data")
+  writeLines("yes,no", "data/options.csv")
   paths <- get_paths()
   dir.create(paths$target_fonts)
   writeLines("<html></html>", paths$target_html)
@@ -46,19 +48,30 @@ test_that("a finished build is current, whatever the timestamps say", {
   expect_false(survey_files_need_updating(paths))
 })
 
-test_that("changed, added and removed source files need a rebuild", {
-  paths <- local_survey()
-  write("More", "survey.qmd", append = TRUE)
-  expect_match(find_build_problem(paths), "survey.qmd", fixed = TRUE)
+test_that("an edit to any project file needs a rebuild", {
+  for (file in c("survey.qmd", "_quarto.yml", "data/options.csv")) {
+    paths <- local_survey()
+    write("edited", file, append = TRUE)
+    expect_match(find_build_problem(paths), file, fixed = TRUE)
+  }
+})
 
+test_that("added and removed files count, except on a server", {
   paths <- local_survey()
-  dir.create("data")
-  writeLines("b: 2", "data/labels.yaml")
-  expect_match(find_build_problem(paths), "data/labels.yaml", fixed = TRUE)
+  built <- survey_fingerprint(paths)$files
+  writeLines("x", "data/new.csv")
+  writeLines("en: {}", "messages.yml")
+  unlink("data/options.csv")
+  current <- survey_fingerprint(paths)$files
 
-  paths <- local_survey()
-  unlink("_quarto.yml")
-  expect_match(find_build_problem(paths), "_quarto.yml", fixed = TRUE)
+  expect_setequal(
+    find_changed_files(built, current, paths, hosted = FALSE),
+    c("data/new.csv", "data/options.csv", "messages.yml")
+  )
+  expect_equal(
+    find_changed_files(built, current, paths, hosted = TRUE),
+    "messages.yml"
+  )
 })
 
 test_that("a missing build file needs a rebuild", {
@@ -69,13 +82,62 @@ test_that("a missing build file needs a rebuild", {
   }
 })
 
-test_that("YAML files in package libraries and deployment folders are ignored", {
+test_that("files that aren't part of the survey are ignored", {
   paths <- local_survey()
-  for (folder in c("renv/library/pkg", "packrat/lib", "rsconnect")) {
-    dir.create(folder, recursive = TRUE)
-    writeLines("a: 1", file.path(folder, "x.yml"))
+  before <- find_survey_files()
+  files <- c(
+    "renv/library/pkg/x.yml", "packrat/lib/x.yml", "rsconnect/x.dcf",
+    "_survey/x.txt", "preview_data.csv", "local_data.csv",
+    "data/survey.sqlite", "data/survey.sqlite-wal", "logs/app.log",
+    "x.Rproj", ".Renviron", "survey.html"
+  )
+  for (file in files) {
+    dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
+    writeLines("x", file)
   }
+  expect_setequal(find_survey_files(), before)
+  expect_true("data/options.csv" %in% before)
+  expect_false("app.R" %in% before)
+})
+
+test_that(".surveyignore leaves out files, folders and paths", {
+  paths <- local_survey()
+  files <- c(
+    "a.xlsx", "data/b.xlsx", "drafts/c.csv", "data/raw_1.csv",
+    "raw_2.csv", "data/notes (1).txt", "a_xlsx"
+  )
+  dir.create("drafts")
+  for (file in files) {
+    writeLines("x", file)
+  }
+  write_fingerprint(survey_fingerprint(paths), paths$target_build)
+  writeLines(
+    c("# comment", "", "*.xlsx", "drafts/", "data/raw_*.csv", "notes (?).txt"),
+    ".surveyignore"
+  )
+  expect_setequal(
+    setdiff(find_survey_files(), c("survey.qmd", "_quarto.yml", "data/options.csv")),
+    c("raw_2.csv", "a_xlsx")
+  )
+
+  # Files ignored after the build don't count as changes
+  write("edited", "data/b.xlsx", append = TRUE)
+  write("edited", "drafts/c.csv", append = TRUE)
   expect_null(find_build_problem(paths))
+
+  # survey.qmd can't be ignored
+  writeLines("*", ".surveyignore")
+  write("edited", "survey.qmd", append = TRUE)
+  expect_match(find_build_problem(paths), "survey.qmd", fixed = TRUE)
+})
+
+test_that("unusual file names survive being saved", {
+  paths <- local_survey()
+  for (file in c("a: b.csv", "it's #1.csv", paste0(strrep("long", 40), ".csv"))) {
+    writeLines("x", file)
+  }
+  write_fingerprint(survey_fingerprint(paths), paths$target_build)
+  expect_identical(read_fingerprint(paths$target_build), survey_fingerprint(paths))
 })
 
 test_that("fingerprints don't depend on file order or line endings", {
@@ -137,12 +199,17 @@ test_that("a build calls quarto inspect once and keeps mid-render edits", {
     render_survey_qmd = function(paths, ...) {
       writeLines("<html><head></head><body></body></html>", paths$root_html)
       write("Edited while rendering", paths$qmd, append = TRUE)
+      writeLines("written by a chunk", "data/design.csv")
     }
   )
   suppressMessages(build_survey(paths))
   expect_equal(inspected, 1)
   expect_false(file.exists(paths$target_pages)) # parsed again next session
-  expect_match(find_build_problem(paths), "survey.qmd", fixed = TRUE)
+  # Only the edit to survey.qmd counts, not the file the render wrote
+  expect_equal(
+    find_build_problem(paths),
+    "Changed since the last build: survey.qmd."
+  )
 })
 
 test_that("a build that fails is not taken for a finished one", {

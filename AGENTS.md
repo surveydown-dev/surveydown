@@ -141,7 +141,7 @@ When a survey runs, the package creates a `_survey/` folder that caches parsed s
 - `pages.rds`: Structured page data
 - `questions.yml`: Question metadata and structure
 - `settings.yml`: Complete configuration (theme-settings, survey-settings, system-messages)
-- `build.yml`: Fingerprint of the last build: the surveydown version and a hash of `survey.qmd` and every YAML file in the project (except in `NON_SURVEY_FOLDERS`)
+- `build.yml`: Fingerprint of the last build: the surveydown version and a hash of every file in the project, except hidden files, `NON_SURVEY_FILES` (in `R/ui.R`) and what the user's `.surveyignore` lists. Add any file that a running survey writes to `NON_SURVEY_FILES`, or it triggers rebuilds
 - `parsed.yml`: Fingerprint of the last parse: the version and a hash of `app.R`, `build.yml` and `settings.yml`
 
 This caching system prevents re-rendering on every app reload. Both checks compare fingerprints, never timestamps:
