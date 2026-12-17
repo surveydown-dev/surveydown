@@ -51,8 +51,7 @@ sd_ui <- function() {
 
   # Quarto is a build-time tool. Where it isn't installed (e.g., a deployed
   # app on a server), run from the pre-built '_survey' folder whenever it is
-  # complete, even if file timestamps suggest a rebuild: a deployment or a
-  # fresh package install changes mtimes without changing the survey.
+  # complete, rather than failing: the app runs entirely from that folder.
   if (needs_updating && !quarto_available()) {
     if (survey_cache_complete(paths)) {
       message(
@@ -118,6 +117,9 @@ sd_ui <- function() {
       head_content <- extract_head_content(html_content, paths$target_fonts)
       saveRDS(head_content, paths$target_head)
       shiny::addResourcePath(FONTS_PREFIX, paths$target_fonts)
+
+      # Record what this build was made from (see survey_needs_updating())
+      write_build_fingerprint(paths)
     } else {
       # If no changes, just load head content from '_survey/head.rds'
       head_content <- readRDS(paths$target_head)
@@ -595,8 +597,13 @@ survey_cache_complete <- function(paths) {
   all(fs::file_exists(targets)) && !is.null(read_cached_theme_settings(paths))
 }
 
+# Decide whether survey.qmd must be (re)built. Compares a fingerprint of
+# the survey's source files (content hashes, not timestamps) with the one
+# saved in '_survey/build.yml' at the last build. A deployed copy of a
+# survey has the same file contents as the machine it was built on, so it
+# never triggers a rebuild, however the host handles file timestamps.
 survey_needs_updating <- function(paths) {
-  # Re-render if any of the target files are missing
+  # Build if any build output is missing
   # (a missing settings.yml alone doesn't require a re-render: the
   # quarto_inspect fallback path in sd_ui() recreates it)
   targets <- c(paths$target_html, paths$target_head, paths$target_fonts)
@@ -604,40 +611,66 @@ survey_needs_updating <- function(paths) {
     return(TRUE)
   }
 
-  # Re-render if '_survey/survey.html' is out of date with 'survey.qmd'
-  time_qmd <- file.info(paths$qmd)$mtime
-  time_html <- file.info(paths$target_html)$mtime
-
-  if (time_qmd > time_html) {
+  # Built before fingerprints existed: rebuild once to record one
+  built <- read_build_fingerprint(paths)
+  if (is.null(built)) {
     return(TRUE)
   }
 
-  # Re-render if the installed surveydown package is newer than the cached
-  # render: the package's JS/CSS are embedded in the rendered output and
-  # the settings.yml format may have changed, so a stale cache would keep
-  # serving assets from the old package version
-  pkg_desc <- system.file("DESCRIPTION", package = "surveydown")
-  if (nzchar(pkg_desc)) {
-    time_pkg <- file.info(pkg_desc)$mtime
-    if (!is.na(time_pkg) && time_pkg > time_html) {
-      return(TRUE)
-    }
+  current <- survey_fingerprint(paths)
+
+  # The survey's content changed (survey.qmd or any YAML file)
+  if (!identical(built$files, current$files)) {
+    return(TRUE)
   }
 
-  # Find all YAML files
-  yaml_files <- find_all_yaml_files()
-
-  # Check if any YAML file is newer than the rendered HTML
-  for (yaml_file in yaml_files) {
-    if (fs::file_exists(yaml_file)) {
-      time_yml <- file.info(yaml_file)$mtime
-      if (time_yml > time_html) {
-        return(TRUE)
-      }
+  # A different surveydown version: its JS/CSS are embedded in the build,
+  # so rebuild while developing. A hosted app (non-interactive) keeps
+  # serving its build rather than rebuilding on the server.
+  if (!identical(built$surveydown, current$surveydown)) {
+    if (interactive()) {
+      return(TRUE)
     }
+    message(
+      "'_survey/' was built with surveydown ", built$surveydown,
+      " but surveydown ", current$surveydown, " is installed. Serving the ",
+      "existing build; rebuild locally and redeploy to update it."
+    )
   }
 
   return(FALSE)
+}
+
+# What a build depends on: the surveydown version and a hash of survey.qmd
+# and every YAML file in the project (outside '_survey/').
+survey_fingerprint <- function(paths) {
+  files <- c(paths$qmd, sub("^\\./", "", find_all_yaml_files()))
+  files <- sort(unique(files[fs::file_exists(files)]))
+  hashes <- unname(tools::md5sum(files))
+  list(
+    surveydown = as.character(utils::packageVersion("surveydown")),
+    files = stats::setNames(as.list(hashes), files)
+  )
+}
+
+write_build_fingerprint <- function(paths) {
+  yaml::write_yaml(survey_fingerprint(paths), paths$target_build)
+}
+
+read_build_fingerprint <- function(paths) {
+  if (!fs::file_exists(paths$target_build)) {
+    return(NULL)
+  }
+  fingerprint <- tryCatch(
+    yaml::read_yaml(paths$target_build),
+    error = function(e) NULL
+  )
+  if (is.null(fingerprint$surveydown) || is.null(fingerprint$files)) {
+    return(NULL)
+  }
+  fingerprint$surveydown <- as.character(fingerprint$surveydown)
+  fingerprint$files <- lapply(fingerprint$files, as.character)
+  fingerprint
 }
 
 render_survey_qmd <- function(paths, default_theme = TRUE, theme = NULL) {

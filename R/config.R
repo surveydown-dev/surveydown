@@ -337,7 +337,8 @@ get_paths <- function() {
     target_head = file.path(target_folder, "head.rds"),
     target_fonts = file.path(target_folder, "fonts"),
     target_questions = file.path(target_folder, "questions.yml"),
-    target_settings = file.path(target_folder, "settings.yml") # Contains merged messages
+    target_settings = file.path(target_folder, "settings.yml"), # Contains merged messages
+    target_build = file.path(target_folder, "build.yml") # Fingerprint of the last build
   )
   return(paths)
 }
