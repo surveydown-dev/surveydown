@@ -1,7 +1,8 @@
 # Thin wrappers around the Quarto command-line tool.
 #
-# surveydown only needs Quarto at *build* time: to read survey.qmd's YAML
-# (`quarto inspect`) and to render it to HTML (`quarto render`). Both results
+# surveydown only needs Quarto at *build* time, in build_survey(): to read
+# survey.qmd's YAML (`quarto inspect`) and to render it to HTML
+# (`quarto render`). Both results
 # are cached in '_survey/', and a deployed app runs entirely from that cache.
 # Calling the CLI directly (instead of through the 'quarto' R package) keeps
 # Quarto out of the package's Imports, so installing surveydown on a server

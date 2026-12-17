@@ -193,7 +193,7 @@ run_config <- function() {
     message("Changes detected...re-parsing survey contents...")
 
     html_content <- rvest::read_html(paths$target_html)
-    question_structure <- get_question_structure(paths, html_content)
+    question_structure <- extract_question_structure_html(html_content)
 
     # Load shuffled settings from YAML if not provided
     shuffled_settings <- load_shuffled_settings(shuffled, all_shuffled)
@@ -209,7 +209,6 @@ run_config <- function() {
     )
 
     pages <- extract_html_pages(
-      paths,
       html_content,
       required_questions,
       all_required,
@@ -218,23 +217,7 @@ run_config <- function() {
       question_structure
     )
 
-    message(
-      "Survey content saved to:\n",
-      "  ",
-      paths$target_html,
-      "\n",
-      "  ",
-      paths$target_head,
-      "\n",
-      "  ",
-      paths$target_pages,
-      "\n",
-      "  ",
-      paths$target_questions,
-      "\n",
-      "  ",
-      paths$target_settings
-    )
+    save_parsed_survey(paths, pages, question_structure)
   } else {
     message('No changes detected. Importing contents from "_survey" folder.')
 
@@ -338,57 +321,57 @@ get_paths <- function() {
     target_fonts = file.path(target_folder, "fonts"),
     target_questions = file.path(target_folder, "questions.yml"),
     target_settings = file.path(target_folder, "settings.yml"), # Contains merged messages
-    target_build = file.path(target_folder, "build.yml") # Fingerprint of the last build
+    target_build = file.path(target_folder, "build.yml"), # Fingerprint of the last build
+    target_parsed = file.path(target_folder, "parsed.yml") # Fingerprint of the last parse
   )
   return(paths)
 }
 
+# Decide whether the pages and questions must be parsed again from
+# '_survey/survey.html'. Like find_build_problem(), this compares
+# fingerprints, not timestamps. Parsing doesn't need Quarto.
 survey_files_need_updating <- function(paths) {
-  # Re-parse if any of the target files are missing
-  targets <- c(
-    paths$target_pages,
-    paths$target_questions,
-    paths$target_settings
-  )
+  targets <- c(paths$target_pages, paths$target_questions)
   if (any(!fs::file_exists(targets))) {
     return(TRUE)
   }
+  !identical(read_fingerprint(paths$target_parsed), parsed_fingerprint(paths))
+}
 
-  # Re-parse if the target pages file is out of date with 'survey.qmd', 'app.R',
-  # or 'settings.yml' (which contains system-messages used for nav button labels)
-  time_qmd <- file.info(paths$qmd)$mtime
-  time_app <- file.info(paths$app)$mtime
-  time_settings <- file.info(paths$target_settings)$mtime
-  time_pages <- file.info(paths$target_pages)$mtime
-
-  if ((time_qmd > time_pages) || (time_app > time_pages) ||
-      (time_settings > time_pages)) {
-    return(TRUE)
-  }
-
-  # Find all YAML files
-  # find_all_yaml_files() defined in ui.R
-  yaml_files <- find_all_yaml_files()
-
-  # Check if any YAML file is newer than the parsed pages
-  for (yaml_file in yaml_files) {
-    if (fs::file_exists(yaml_file)) {
-      time_yml <- file.info(yaml_file)$mtime
-      if (time_yml > time_pages) {
-        return(TRUE)
-      }
+# Save the parsed pages and questions in '_survey/' for later sessions. The
+# session that parsed them doesn't need the files, so a host where the folder
+# is read-only still runs the survey: it parses for each session instead.
+save_parsed_survey <- function(paths, pages, question_structure) {
+  tryCatch(
+    {
+      suppressWarnings({
+        write_question_structure_yaml(question_structure, paths$target_questions)
+        saveRDS(pages, paths$target_pages)
+        # Last, so that it only vouches for files that were written
+        write_fingerprint(parsed_fingerprint(paths), paths$target_parsed)
+      })
+      message(
+        "Survey content saved to:\n  ",
+        paste(
+          c(
+            paths$target_html,
+            paths$target_head,
+            paths$target_pages,
+            paths$target_questions,
+            paths$target_settings
+          ),
+          collapse = "\n  "
+        )
+      )
+    },
+    error = function(e) {
+      message(
+        "Could not save the parsed survey in '_survey/' (",
+        conditionMessage(e),
+        "). The survey still runs, but is parsed again for each respondent."
+      )
     }
-  }
-
-  # Re-parse if the user provided a 'messages.yml' file which is out of date
-  if (fs::file_exists(paths$msg)) {
-    time_msg <- file.info(paths$msg)$mtime
-    if (time_msg > time_pages) {
-      return(TRUE)
-    }
-  }
-
-  return(FALSE)
+  )
 }
 
 set_messages <- function(paths, language, metadata = NULL) {
@@ -656,8 +639,16 @@ create_sectioned_yaml <- function(
     yaml_string <- paste0(yaml_string, yaml::as.yaml(messages))
   }
 
-  # Clean up awkward YAML apostrophe escaping (won''t -> "won't")
-  yaml_string <- clean_yaml_quotes(yaml_string)
+  # Clean up awkward YAML apostrophe escaping (won''t -> "won't"), unless
+  # that changes what the YAML says (e.g., in strings that span lines)
+  cleaned <- clean_yaml_quotes(yaml_string)
+  same <- tryCatch(
+    identical(yaml::yaml.load(cleaned), yaml::yaml.load(yaml_string)),
+    error = function(e) FALSE
+  )
+  if (same) {
+    yaml_string <- cleaned
+  }
 
   # Convert .na.character to standard YAML null (~)
   yaml_string <- gsub(": \\.na\\.character", ": ~", yaml_string)
@@ -1240,7 +1231,6 @@ update_settings_yaml <- function(resolved_params) {
 }
 
 extract_html_pages <- function(
-  paths,
   html_content,
   required_questions,
   all_required,
@@ -1510,15 +1500,7 @@ extract_html_pages <- function(
       content = as.character(x)
     )
   })
-  saveRDS(pages, paths$target_pages)
   return(pages)
-}
-
-# Get question structure ('smart': load YAML or extract from HTML and save to YAML)
-get_question_structure <- function(paths, html_content) {
-  question_structure <- extract_question_structure_html(html_content)
-  write_question_structure_yaml(question_structure, paths$target_questions)
-  return(question_structure)
 }
 
 # Extract question structure from HTML

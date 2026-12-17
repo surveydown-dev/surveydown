@@ -47,33 +47,23 @@ sd_ui <- function() {
   # Get paths to files and create '_survey' folder if necessary
   paths <- get_paths()
 
-  needs_updating <- survey_needs_updating(paths)
-
-  # Quarto is a build-time tool. Where it isn't installed (e.g., a deployed
-  # app on a server), run from the pre-built '_survey' folder whenever it is
-  # complete, rather than failing: the app runs entirely from that folder.
-  if (needs_updating && !quarto_available()) {
-    if (survey_cache_complete(paths)) {
+  # Quarto is a build-time tool: it is only called in build_survey(). When
+  # the build in '_survey/' is current, or Quarto isn't installed (e.g., a
+  # deployed app on a server), the app runs entirely from that folder.
+  problem <- find_build_problem(paths)
+  if (!is.null(problem)) {
+    if (quarto_available()) {
+      message(problem)
+      build_survey(paths)
+    } else if (survey_cache_complete(paths)) {
       message(
-        "Quarto not found: serving the pre-built survey in '_survey/'. ",
-        "If you edited survey.qmd, install Quarto and run the app again ",
-        "to rebuild it."
+        problem,
+        "\nQuarto wasn't found, so the existing build is used as it is. To ",
+        "update it, run the survey where Quarto is installed and redeploy."
       )
-      needs_updating <- FALSE
     } else {
       stop_no_quarto()
     }
-  }
-
-  # When nothing changed, read the display settings from the cached
-  # '_survey/settings.yml' instead of running quarto_inspect() (a 1-3s
-  # subprocess) and rewriting settings.yml (which would bump its mtime and
-  # force run_config() to re-parse all pages). This makes app startup with
-  # a warm cache near-instant. Falls back to the full inspect path if the
-  # cached settings are missing or unreadable.
-  cached <- NULL
-  if (!needs_updating) {
-    cached <- read_cached_theme_settings(paths)
   }
 
   # The head's fonts are files in '_survey/fonts', served at FONTS_PREFIX
@@ -82,49 +72,11 @@ sd_ui <- function() {
     shiny::addResourcePath(FONTS_PREFIX, paths$target_fonts)
   }
 
-  if (!is.null(cached)) {
-    barcolor <- cached$barcolor
-    barposition <- cached$barposition
-    footer <- cached$footer
-    head_content <- readRDS(paths$target_head)
-  } else {
-    # Get metadata from the 'survey.qmd' file
-    metadata <- quarto_inspect("survey.qmd")
-
-    theme <- get_theme(metadata)
-    default_theme <- FALSE
-    if ("default" %in% theme) {
-      default_theme <- TRUE
-    }
-    barcolor <- get_barcolor(metadata)
-    barposition <- get_barposition(metadata)
-    footer <- get_footer(metadata)
-
-    # Create settings YAML file from survey.qmd YAML metadata BEFORE rendering
-    # This ensures custom messages are available when sd_nav() is called during rendering
-    create_settings_yaml(paths, metadata)
-
-    # Render the 'survey.qmd' file if changes detected
-    if (needs_updating) {
-      message("Changes detected...rendering survey files...")
-      render_survey_qmd(paths, default_theme, theme)
-
-      # Move rendered file
-      fs::file_move(paths$root_html, paths$target_html)
-
-      # Extract head content and save
-      html_content <- rvest::read_html(paths$target_html)
-      head_content <- extract_head_content(html_content, paths$target_fonts)
-      saveRDS(head_content, paths$target_head)
-      shiny::addResourcePath(FONTS_PREFIX, paths$target_fonts)
-
-      # Record what this build was made from (see survey_needs_updating())
-      write_build_fingerprint(paths)
-    } else {
-      # If no changes, just load head content from '_survey/head.rds'
-      head_content <- readRDS(paths$target_head)
-    }
-  }
+  head_content <- readRDS(paths$target_head)
+  theme_settings <- read_cached_theme_settings(paths)
+  barcolor <- theme_settings$barcolor
+  barposition <- theme_settings$barposition
+  footer <- theme_settings$footer
 
   # Create the UI
   shiny::tagList(
@@ -261,27 +213,6 @@ process_links <- function(text) {
   return(text)
 }
 
-get_footer <- function(metadata) {
-  # Get the metadata safely
-  meta <- metadata$formats$html$metadata
-  if (is.null(meta)) {
-    return("")
-  }
-
-  # Get footer-related fields (kebab-case only)
-  footer_left <- get_yaml_value(metadata, "footer-left")
-  footer_right <- get_yaml_value(metadata, "footer-right")
-  footer_center <- get_yaml_value(metadata, "footer-center")
-  plain_footer <- meta$footer
-
-  # If footer-center doesn't exist but plain footer does, use plain footer
-  if (is.null(footer_center) && !is.null(plain_footer)) {
-    footer_center <- plain_footer
-  }
-
-  return(build_footer_html(footer_left, footer_center, footer_right))
-}
-
 # Build the footer HTML from the three footer text sections. Returns ""
 # when all sections are empty or NULL.
 build_footer_html <- function(footer_left, footer_center, footer_right) {
@@ -323,11 +254,10 @@ build_footer_html <- function(footer_left, footer_center, footer_right) {
   ))
 }
 
-# Read the display settings sd_ui() needs from the cached
-# '_survey/settings.yml' (written by create_settings_yaml on the last full
-# startup). Returns NULL if the file is missing, unreadable, or lacks the
-# theme-settings section, in which case the caller falls back to running
-# quarto_inspect() on survey.qmd.
+# Read the display settings sd_ui() needs from '_survey/settings.yml'
+# (written by create_settings_yaml() at the last build). Returns NULL if the
+# file is missing, unreadable, or lacks the theme-settings section, in which
+# case the survey has to be rebuilt.
 read_cached_theme_settings <- function(paths) {
   if (!fs::file_exists(paths$target_settings)) {
     return(NULL)
@@ -538,7 +468,7 @@ get_shuffled <- function(metadata) {
     return(NULL)
   }
 
-  # quarto::quarto_inspect() converts a YAML list of single-key maps into a
+  # quarto_inspect() converts a YAML list of single-key maps into a
 
   # data.frame when ALL items are key-value pairs (e.g., all questions have
   # index specifications). Convert it back to the expected list-of-named-lists.
@@ -574,103 +504,182 @@ get_show_previous <- function(metadata) {
   return(parse_yaml_boolean(show_previous))
 }
 
+# Folders whose files are never part of a survey: the build itself, package
+# libraries, deployment records. They can hold many YAML files, and differ
+# between the machine a survey is built on and the server it runs on.
+NON_SURVEY_FOLDERS <- c(
+  "_survey", "renv", "packrat", "rsconnect", "node_modules", "venv"
+)
+
+# Every YAML file in the project, except in NON_SURVEY_FOLDERS and hidden
+# folders. This leaves out known folders rather than listing known files: a
+# file tracked for nothing costs a rebuild, but a file missed means the
+# survey silently keeps running an old build.
 find_all_yaml_files <- function() {
-  # Find all yml files
-  all_files <- list.files(
-    path = ".",
-    pattern = "\\.(yml|yaml)$",
-    recursive = TRUE,
-    full.names = TRUE
+  pattern <- "\\.(yml|yaml)$"
+  entries <- list.files(".")
+  is_dir <- dir.exists(entries)
+  folders <- setdiff(entries[is_dir], NON_SURVEY_FOLDERS)
+  c(
+    grep(pattern, entries[!is_dir], value = TRUE),
+    if (length(folders) > 0) {
+      list.files(folders, pattern, recursive = TRUE, full.names = TRUE)
+    }
   )
+}
 
-  # Exclude the _survey/ directory
-  yaml_files <- all_files[!grepl("^\\./?\\_survey/", all_files)]
+# Build the survey: read survey.qmd's YAML, render it, and save everything
+# the app runs from in '_survey/'. This is the only place Quarto is called.
+build_survey <- function(paths) {
+  message("Changes detected...rendering survey files...")
 
-  return(unique(yaml_files))
+  # Taken before rendering, so an edit made while the survey renders is
+  # still seen as a change at the next start
+  fingerprint <- survey_fingerprint(paths)
+
+  # Drop the records of the last build first, so a build that fails halfway
+  # is not taken for a finished one, and the pages are parsed again
+  unlink(c(
+    paths$target_build,
+    paths$target_parsed,
+    paths$target_pages,
+    paths$target_questions
+  ))
+
+  metadata <- quarto_inspect(paths$qmd)
+  theme <- get_theme(metadata)
+  get_barcolor(metadata) # Stops if the color is invalid
+
+  # Create settings YAML file from survey.qmd YAML metadata BEFORE rendering
+  # This ensures custom messages are available when sd_nav() is called during rendering
+  create_settings_yaml(paths, metadata)
+
+  render_survey_qmd(paths, "default" %in% theme, theme)
+
+  # Move rendered file
+  fs::file_move(paths$root_html, paths$target_html)
+
+  # Extract head content and save
+  html_content <- rvest::read_html(paths$target_html)
+  head_content <- extract_head_content(html_content, paths$target_fonts)
+  saveRDS(head_content, paths$target_head)
+
+  # Last, record what this build was made from (see find_build_problem())
+  write_fingerprint(fingerprint, paths$target_build)
 }
 
 # TRUE if '_survey/' holds everything sd_ui() and run_config() need to run
 # the survey without Quarto: the rendered HTML, the extracted head, and the
-# cached settings (with the theme settings sd_ui() reads).
+# settings (with the theme settings sd_ui() reads).
 survey_cache_complete <- function(paths) {
-  targets <- c(paths$target_html, paths$target_head, paths$target_settings)
+  targets <- c(paths$target_html, paths$target_head)
   all(fs::file_exists(targets)) && !is.null(read_cached_theme_settings(paths))
 }
 
-# Decide whether survey.qmd must be (re)built. Compares a fingerprint of
-# the survey's source files (content hashes, not timestamps) with the one
-# saved in '_survey/build.yml' at the last build. A deployed copy of a
-# survey has the same file contents as the machine it was built on, so it
-# never triggers a rebuild, however the host handles file timestamps.
-survey_needs_updating <- function(paths) {
-  # Build if any build output is missing
-  # (a missing settings.yml alone doesn't require a re-render: the
-  # quarto_inspect fallback path in sd_ui() recreates it)
-  targets <- c(paths$target_html, paths$target_head, paths$target_fonts)
-  if (any(!fs::file_exists(targets))) {
-    return(TRUE)
+# Decide whether survey.qmd must be (re)built: returns why, or NULL if the
+# build in '_survey/' is current. Compares a fingerprint of the survey's
+# source files (content hashes, not timestamps) with the one saved in
+# '_survey/build.yml' at the last build. A deployed copy of a survey has the
+# same file contents as the machine it was built on, however the host
+# handles file timestamps.
+find_build_problem <- function(paths) {
+  if (!survey_cache_complete(paths) || !fs::dir_exists(paths$target_fonts)) {
+    return("No complete build of this survey was found in '_survey/'.")
   }
 
-  # Built before fingerprints existed: rebuild once to record one
-  built <- read_build_fingerprint(paths)
+  installed <- as.character(utils::packageVersion("surveydown"))
+  built <- read_fingerprint(paths$target_build)
   if (is.null(built)) {
-    return(TRUE)
+    return(paste0(
+      "The build in '_survey/' was made with a surveydown version older ",
+      "than 1.5.0, or did not finish. surveydown ", installed,
+      " is installed, so the survey needs to be rebuilt."
+    ))
   }
 
   current <- survey_fingerprint(paths)
 
   # The survey's content changed (survey.qmd or any YAML file)
   if (!identical(built$files, current$files)) {
-    return(TRUE)
+    files <- union(names(built$files), names(current$files))
+    changed <- files[!mapply(
+      identical,
+      built$files[files],
+      current$files[files]
+    )]
+    return(paste0(
+      "Changed since the last build: ", paste(changed, collapse = ", "), "."
+    ))
   }
 
   # A different surveydown version: its JS/CSS are embedded in the build,
   # so rebuild while developing. A hosted app (non-interactive) keeps
   # serving its build rather than rebuilding on the server.
   if (!identical(built$surveydown, current$surveydown)) {
+    mismatch <- paste0(
+      "The build in '_survey/' was made with surveydown ", built$surveydown,
+      ", but surveydown ", installed, " is installed."
+    )
     if (interactive()) {
-      return(TRUE)
+      return(mismatch)
     }
     message(
-      "'_survey/' was built with surveydown ", built$surveydown,
-      " but surveydown ", current$surveydown, " is installed. Serving the ",
-      "existing build; rebuild locally and redeploy to update it."
+      mismatch,
+      " The existing build is used as it is. To update it, run the survey ",
+      "locally and redeploy, or delete the '_survey' folder."
     )
   }
 
-  return(FALSE)
+  NULL
 }
 
-# What a build depends on: the surveydown version and a hash of survey.qmd
-# and every YAML file in the project (outside '_survey/').
+# What a build depends on: survey.qmd and the project's YAML files
 survey_fingerprint <- function(paths) {
-  files <- c(paths$qmd, sub("^\\./", "", find_all_yaml_files()))
-  files <- sort(unique(files[fs::file_exists(files)]))
-  hashes <- unname(tools::md5sum(files))
+  fingerprint_files(c(paths$qmd, find_all_yaml_files()))
+}
+
+# What the parsed pages and questions depend on: the build, its settings,
+# and app.R (questions sd_show_if() names start hidden)
+parsed_fingerprint <- function(paths) {
+  fingerprint_files(c(paths$app, paths$target_build, paths$target_settings))
+}
+
+# The surveydown version and a hash of each file. Line endings are left out
+# of the hash (git may change them between machines), and the files are
+# sorted the same way in every locale.
+fingerprint_files <- function(files) {
+  files <- sort(unique(files[file.exists(files)]), method = "radix")
+  hashes <- lapply(files, function(file) {
+    bytes <- readBin(file, "raw", file.size(file))
+    cli::hash_raw_md5(bytes[bytes != as.raw(13)])
+  })
   list(
     surveydown = as.character(utils::packageVersion("surveydown")),
-    files = stats::setNames(as.list(hashes), files)
+    files = stats::setNames(hashes, files)
   )
 }
 
-write_build_fingerprint <- function(paths) {
-  yaml::write_yaml(survey_fingerprint(paths), paths$target_build)
+write_fingerprint <- function(fingerprint, path) {
+  yaml::write_yaml(fingerprint, path)
 }
 
-read_build_fingerprint <- function(paths) {
-  if (!fs::file_exists(paths$target_build)) {
+# Returns NULL if the file is missing or isn't a fingerprint
+read_fingerprint <- function(path) {
+  if (!file.exists(path)) {
     return(NULL)
   }
-  fingerprint <- tryCatch(
-    yaml::read_yaml(paths$target_build),
-    error = function(e) NULL
+  fingerprint <- tryCatch(yaml::read_yaml(path), error = function(e) NULL)
+  if (
+    !is.list(fingerprint) ||
+      is.null(fingerprint$surveydown) ||
+      is.null(fingerprint$files)
+  ) {
+    return(NULL)
+  }
+  list(
+    surveydown = as.character(fingerprint$surveydown),
+    files = lapply(fingerprint$files, as.character)
   )
-  if (is.null(fingerprint$surveydown) || is.null(fingerprint$files)) {
-    return(NULL)
-  }
-  fingerprint$surveydown <- as.character(fingerprint$surveydown)
-  fingerprint$files <- lapply(fingerprint$files, as.character)
-  fingerprint
 }
 
 render_survey_qmd <- function(paths, default_theme = TRUE, theme = NULL) {

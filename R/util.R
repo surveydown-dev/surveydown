@@ -334,23 +334,6 @@ check_sd_server_position <- function() {
   }
 }
 
-is_self_contained <- function() {
-  metadata <- quarto_inspect("survey.qmd")
-  embedded <- metadata$formats$html$pandoc$`embed-resources`
-  if (!is.null(embedded)) {
-    if (embedded) {
-      return(TRUE)
-    }
-  }
-  self <- metadata$formats$html$pandoc$`self-contained`
-  if (!is.null(self)) {
-    if (self) {
-      return(TRUE)
-    }
-  }
-  return(FALSE)
-}
-
 include_folder <- function(folder, create = FALSE) {
   folder_exists <- dir.exists(folder)
   if (folder_exists) {
@@ -2008,49 +1991,6 @@ get_settings_yml <- function() {
       session$userData$sd_settings <- settings
     }
     return(settings)
-  }
-
-  # Fallback: if settings.yml doesn't exist, read directly from survey.qmd YAML header
-  if (file.exists("survey.qmd")) {
-    tryCatch(
-      {
-        metadata <- quarto_inspect("survey.qmd")
-        yaml_metadata <- metadata$formats$html$metadata
-
-        # Extract all server configuration parameters if available (kebab-case only)
-        settings <- list()
-        # Note: language is excluded to avoid breaking Quarto rendering
-        server_params <- c(
-          "use-cookies",
-          "auto-scroll",
-          "rate-survey",
-          "all-required",
-          "start-page",
-          "system-language",
-          "highlight-unanswered",
-          "highlight-color",
-          "capture-metadata",
-          "required"
-        )
-
-        for (param in server_params) {
-          # Only check kebab-case version
-          if (!is.null(yaml_metadata[[param]])) {
-            settings[[param]] <- yaml_metadata[[param]]
-          }
-        }
-
-        if (length(settings) > 0) {
-          if (!is.null(session)) {
-            session$userData$sd_settings <- settings
-          }
-          return(settings)
-        }
-      },
-      error = function(e) {
-        # If quarto inspection fails, continue with NULL
-      }
-    )
   }
 
   return(NULL)

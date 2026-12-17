@@ -77,6 +77,7 @@ Tests are located in `tests/testthat/` and use the `testthat` framework. Current
 - `test-reserved-ids.R`: Validation of reserved IDs and ID checking logic
 - `test-all-data.R`: Testing for the `all_data` reactive values list functionality
 - `test-db-modes.R`: `sd_db_connect()` signature, deprecated `ignore` argument, and `get_session_data()` CSV routing
+- `test-build-fingerprint.R`: When a survey is rebuilt or parsed again, and that a build calls `quarto inspect` once
 - `test-blank-value.R`: `is_blank_value()`, the check for an empty stored answer, with answers that are not strings (a `date` question stores a `Date`)
 
 **Manual Testing:**
@@ -140,8 +141,14 @@ When a survey runs, the package creates a `_survey/` folder that caches parsed s
 - `pages.rds`: Structured page data
 - `questions.yml`: Question metadata and structure
 - `settings.yml`: Complete configuration (theme-settings, survey-settings, system-messages)
+- `build.yml`: Fingerprint of the last build: the surveydown version and a hash of `survey.qmd` and every YAML file in the project (except in `NON_SURVEY_FOLDERS`)
+- `parsed.yml`: Fingerprint of the last parse: the version and a hash of `app.R`, `build.yml` and `settings.yml`
 
-This caching system prevents re-rendering on every app reload. Changes to `survey.qmd` or `app.R` trigger re-parsing.
+This caching system prevents re-rendering on every app reload. Both checks compare fingerprints, never timestamps:
+- `find_build_problem()` in `R/ui.R` decides whether to rebuild. `build_survey()` is the only place Quarto is called (one `quarto inspect`, one `quarto render`). A deployed app needs no Quarto.
+- `survey_files_need_updating()` in `R/config.R` decides whether to parse `survey.html` again, which doesn't need Quarto.
+
+Reinstalling the same package version does not trigger a rebuild, so delete `_survey/` after changing the package's CSS or JS.
 
 The `settings.yml` structure has 3 sections:
 - `theme-settings`: Visual configuration (barcolor, etc.)
