@@ -668,7 +668,7 @@ find_build_problem <- function(paths) {
   if (is.null(built)) {
     return(paste0(
       "The build in '_survey/' was made with a surveydown version older ",
-      "than 1.5.0, or did not finish. surveydown ", installed,
+      "than 1.6.0, or did not finish. surveydown ", installed,
       " is installed, so the survey needs to be rebuilt."
     ))
   }

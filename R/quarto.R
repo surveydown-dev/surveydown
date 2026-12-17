@@ -75,7 +75,9 @@ stop_no_quarto <- function() {
            the {.envvar QUARTO_PATH} environment variable to its location.",
     "i" = "Quarto is only needed where the survey is built. A deployed app
            runs from the '_survey' folder, so build the survey locally
-           (run app.R once) before deploying."
+           (run app.R once) and deploy that folder with the other files.",
+    "i" = "If you deploy from a git repository, check that '_survey' isn't
+           listed in {.file .gitignore}."
   ))
 }
 

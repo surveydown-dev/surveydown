@@ -65,6 +65,16 @@ check(
   "warm start did NOT re-parse survey contents",
   !any(grepl("re-parsing survey contents", log_lines))
 )
+check(
+  "the app does not serve the files in _survey/",
+  tryCatch(
+    {
+      suppressWarnings(readLines(paste0(app_url(port), "_survey/settings.yml")))
+      FALSE
+    },
+    error = function(e) TRUE
+  )
+)
 check_app_works("warm:")
 shot("warm_start_warm.png")
 

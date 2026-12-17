@@ -409,7 +409,7 @@ Database functions in `R/db.R` use the `pool` package for connection pooling and
 
 - **Multi-language support**: System messages support English, German, Spanish, French, Italian, and Simplified Chinese via the `system_language` parameter.
 
-- **Resource paths**: The `.onAttach()` function in `R/util.R` registers resource paths for `_survey`, `images`, `css`, `js`, and `www` folders using `shiny::addResourcePath()`.
+- **Resource paths**: The `.onAttach()` function in `R/util.R` registers resource paths for the `images`, `css`, `js`, and `www` folders using `shiny::addResourcePath()`. Never register `_survey`: anyone could then download its files. Only `_survey/fonts` is served.
 
 ## Documentation
 

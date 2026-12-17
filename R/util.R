@@ -116,8 +116,10 @@ get_reserved_ids <- function() {
   # Set cli option to suppress theme warning
   options(cli.ignore_unknown_rstudio_theme = TRUE)
 
-  # Add special folders to resource path
-  folders <- c('_survey', 'images', 'css', 'js', 'www')
+  # Add special folders to resource path. Not '_survey': the app reads it, but
+  # respondents must not, since it holds every question and the names of the
+  # project's files. sd_ui() serves only its fonts (see FONTS_PREFIX).
+  folders <- c('images', 'css', 'js', 'www')
   for (folder in folders) {
     include_folder(folder)
   }

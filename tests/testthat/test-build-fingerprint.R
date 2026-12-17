@@ -159,7 +159,7 @@ test_that("fingerprints don't depend on file order or line endings", {
 test_that("a build from an older surveydown is reported", {
   paths <- local_survey()
   unlink(paths$target_build)
-  expect_match(find_build_problem(paths), "older than 1.5.0", fixed = TRUE)
+  expect_match(find_build_problem(paths), "older than 1.6.0", fixed = TRUE)
 
   skip_if(interactive())
   paths <- local_survey()
@@ -236,6 +236,12 @@ test_that("settings.yml stays readable when text holds apostrophes", {
       text
     )
   }
+})
+
+test_that("without Quarto or a build, the error says how to get one", {
+  local_mocked_bindings(find_quarto = function() "")
+  expect_error(run_quarto("inspect"), "Quarto is needed", fixed = TRUE)
+  expect_error(stop_no_quarto(), ".gitignore", fixed = TRUE)
 })
 
 setwd(start_dir)
