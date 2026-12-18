@@ -81,19 +81,58 @@ stop_no_quarto <- function(reason = NULL) {
   ))
 }
 
-# Stop because a server has no build it can run the survey from
-stop_not_built <- function(reason) {
-  cli::cli_abort(c(
-    "This survey has to be built before it is deployed.",
-    "x" = "{reason}",
-    "i" = "Surveys aren't built on a server. Run the survey on your own
-           computer (run app.R once), then deploy the '_survey' folder with the
-           other files.",
-    "i" = "If you deploy from a git repository, check that '_survey' isn't
-           listed in {.file .gitignore}.",
-    "i" = "If this isn't a server but a script, a CI service or an AI agent,
-           call {.code surveydown::sd_build()} first."
+# Whether sd_ui() found no build it could run the survey from. sd_server()
+# then does nothing, so the page explaining why stays up.
+not_built <- new.env(parent = emptyenv())
+not_built$active <- FALSE
+
+# What to say when a server has no build it can run the survey from: a
+# heading, the reason, and how to fix it
+not_built_text <- function(reason) {
+  list(
+    heading = "This survey has to be built before it is deployed.",
+    reason = reason,
+    fixes = c(
+      "Surveys aren't built on a server. Run the survey on your own computer
+       (run app.R once), then deploy the '_survey' folder with the other
+       files.",
+      "If you deploy from a git repository, check that '_survey' isn't listed
+       in '.gitignore'.",
+      "If this isn't a server but a script, a CI service or an AI agent, call
+       surveydown::sd_build() first."
+    )
+  )
+}
+
+# A server has no build it can run the survey from. Stopping the app would
+# leave the host's generic error page, which doesn't say why, so this writes
+# the reason to the log and returns a page that shows it.
+not_built_page <- function(reason) {
+  text <- not_built_text(reason)
+  fixes <- gsub("\\s+", " ", text$fixes)
+  message(paste(
+    c(
+      text$heading,
+      paste(cli::symbol$cross, text$reason),
+      paste(cli::symbol$info, fixes)
+    ),
+    collapse = "\n"
   ))
+  not_built$active <- TRUE
+
+  shiny::tagList(
+    shiny::tags$head(
+      shiny::tags$title("Survey not built"),
+      shiny::tags$style(htmltools::HTML(
+        "body { font-family: system-ui, sans-serif; line-height: 1.5;
+                max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+         h1 { font-size: 1.5rem; }"
+      ))
+    ),
+    shiny::tags$h1(text$heading),
+    shiny::tags$p(text$reason),
+    shiny::tags$ul(lapply(fixes, shiny::tags$li))
+  )
 }
 
 # Run the Quarto CLI. Returns stdout as a character vector when

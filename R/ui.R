@@ -41,9 +41,10 @@
 #' @section On a server:
 #' A deployed survey is never rendered on the server, so Quarto isn't needed
 #' there. Run the survey on your own computer after your last edit, then deploy
-#' the `_survey` folder with the other files. The app stops with an error if
-#' that folder is missing or incomplete, or if `survey.qmd` was edited after the
-#' last build. If other files differ, or the server has another version of
+#' the `_survey` folder with the other files. If that folder is missing or
+#' incomplete, or if `survey.qmd` was edited after the last build, the survey
+#' doesn't start: its page, and the app's log, say why and how to fix it. If
+#' other files differ, or the server has another version of
 #' surveydown, the app runs from the existing build and says so in the log.
 #'
 #' R counts as running on your own computer when it is interactive, was started
@@ -83,7 +84,8 @@ sd_ui <- function() {
   paths <- get_paths()
 
   # Surveys are built where they are written, never on a server: there the app
-  # runs from the build in '_survey/', or stops if that build can't be used
+  # runs from the build in '_survey/', or shows why that build can't be used
+  not_built$active <- FALSE
   local <- is_local_session()
   problem <- find_build_problem(paths, local)
   if (!is.null(problem)) {
@@ -103,7 +105,7 @@ sd_ui <- function() {
     } else if (local) {
       stop_no_quarto(problem$reason)
     } else {
-      stop_not_built(problem$reason)
+      return(not_built_page(problem$reason))
     }
   }
 

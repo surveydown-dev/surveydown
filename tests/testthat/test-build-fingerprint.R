@@ -175,7 +175,8 @@ test_that("a build from another surveydown version is reported", {
 })
 
 # What sd_ui() does with a build that isn't current. Returns "built" if it
-# built the survey, "ran" if it used the existing build, or the error.
+# built the survey, "ran" if it used the existing build, the text of the page
+# that says why the survey can't start, or the error.
 run_outdated <- function(change, local, quarto) {
   paths <- local_survey()
   change(paths)
@@ -191,8 +192,8 @@ run_outdated <- function(change, local, quarto) {
   )
   tryCatch(
     {
-      suppressMessages(sd_ui())
-      result
+      ui <- suppressMessages(sd_ui())
+      if (not_built$active) gsub("\\s+", " ", as.character(ui)) else result
     },
     error = function(e) gsub("\\s+", " ", conditionMessage(e))
   )
@@ -226,6 +227,26 @@ test_that("a server never builds, whether or not it has Quarto", {
       expect_equal(result, "ran", info = case)
     }
   }
+})
+
+test_that("a server without a build logs why and shows it on the page", {
+  paths <- local_survey()
+  write("x", paths$qmd, append = TRUE)
+  local_mocked_bindings(is_local_session = function() FALSE)
+  expect_message(ui <- sd_ui(), "Changed since the last build: survey.qmd")
+  expect_true(not_built$active)
+  page <- as.character(ui)
+  expect_match(page, "<h1>This survey has to be built", fixed = TRUE)
+  expect_match(page, "<p>Changed since the last build: survey.qmd.</p>", fixed = TRUE)
+
+  # sd_server() leaves the page up instead of reading the missing build
+  input <- output <- session <- NULL
+  expect_null(sd_server())
+
+  # A later sd_ui() that can run the survey clears it
+  local_survey()
+  suppressMessages(sd_ui())
+  expect_false(not_built$active)
 })
 
 test_that("the author's computer builds, if it has Quarto", {

@@ -145,7 +145,7 @@ When a survey runs, the package creates a `_survey/` folder that caches parsed s
 - `parsed.yml`: Fingerprint of the last parse: the version and a hash of `build.yml` and `settings.yml`. Every build parses (`parse_survey()` in `R/config.R`), so a deployed survey starts without parsing. The parse doesn't depend on `app.R`: the questions `sd_show_if()` names are hidden at each session start (`hide_show_if_targets()`)
 
 This caching system prevents re-rendering on every app reload. Both checks compare fingerprints, never timestamps:
-- `find_build_problem()` in `R/ui.R` decides whether to rebuild. `build_survey()` is the only place Quarto is called (one `quarto inspect`, one `quarto render`). `sd_ui()` builds only where `is_local_session()` is `TRUE`. A server never builds: it stops if the build is missing or `survey.qmd` changed, and otherwise runs from the build it has. `sd_build()` builds anywhere.
+- `find_build_problem()` in `R/ui.R` decides whether to rebuild. `build_survey()` is the only place Quarto is called (one `quarto inspect`, one `quarto render`). `sd_ui()` builds only where `is_local_session()` is `TRUE`. A server never builds: if the build is missing or `survey.qmd` changed, `sd_ui()` returns a page that says why (`not_built_page()` in `R/quarto.R`) and `sd_server()` does nothing, and otherwise runs from the build it has. `sd_build()` builds anywhere.
 - `survey_files_need_updating()` in `R/config.R` decides whether to parse `survey.html` again, which doesn't need Quarto.
 
 Reinstalling the same package version does not trigger a rebuild, so delete `_survey/` after changing the package's CSS or JS.

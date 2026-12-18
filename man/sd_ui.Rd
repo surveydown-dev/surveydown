@@ -52,9 +52,10 @@ the survey is rebuilt each time they change.
 
 A deployed survey is never rendered on the server, so Quarto isn't needed
 there. Run the survey on your own computer after your last edit, then deploy
-the \verb{_survey} folder with the other files. The app stops with an error if
-that folder is missing or incomplete, or if \code{survey.qmd} was edited after the
-last build. If other files differ, or the server has another version of
+the \verb{_survey} folder with the other files. If that folder is missing or
+incomplete, or if \code{survey.qmd} was edited after the last build, the survey
+doesn't start: its page, and the app's log, say why and how to fix it. If
+other files differ, or the server has another version of
 surveydown, the app runs from the existing build and says so in the log.
 
 R counts as running on your own computer when it is interactive, was started
