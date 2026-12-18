@@ -272,8 +272,8 @@ test_that("sd_build() always builds, and keeps the last build without Quarto", {
   expect_null(find_build_problem(paths, local = TRUE))
 })
 
-test_that("a changed app.R, build or settings needs a new parse only", {
-  for (file in c("app.R", "_survey/build.yml", "_survey/settings.yml")) {
+test_that("a changed build or settings needs a new parse only", {
+  for (file in c("_survey/build.yml", "_survey/settings.yml")) {
     paths <- local_survey()
     write("# edited", file, append = TRUE)
     expect_true(survey_files_need_updating(paths), info = file)
@@ -281,6 +281,47 @@ test_that("a changed app.R, build or settings needs a new parse only", {
     save_test_parse(paths)
     expect_false(survey_files_need_updating(paths), info = file)
   }
+})
+
+test_that("a changed app.R needs neither a build nor a parse", {
+  paths <- local_survey()
+  write("# edited", "app.R", append = TRUE)
+  expect_false(survey_files_need_updating(paths))
+  expect_null(build_problem(paths))
+})
+
+test_that("sd_show_if() targets start hidden, in that session only", {
+  page <- function(id, questions) {
+    containers <- sprintf(
+      '<div class="question-container" data-question-id="%s" style="margin: 0;"></div>',
+      questions
+    )
+    list(
+      id = id,
+      questions = questions,
+      content = sprintf(
+        '<div class="sd-page" id="%s">%s</div>',
+        id,
+        paste(containers, collapse = "")
+      )
+    )
+  }
+  pages <- list(page("a", c("q1", "q2")), page("b", "q3"))
+
+  expect_identical(hide_show_if_targets(pages, NULL), pages)
+  hidden <- hide_show_if_targets(pages, list(targets = c("q2", "page_x")))
+  expect_identical(hidden[[2]], pages[[2]])
+  html <- xml2::read_html(hidden[[1]]$content)
+  style <- function(id) {
+    xml2::xml_attr(
+      rvest::html_element(html, sprintf("[data-question-id='%s']", id)),
+      "style"
+    )
+  }
+  expect_equal(style("q1"), "margin: 0;")
+  expect_equal(style("q2"), "margin: 0; display: none;")
+  # The page itself, without what read_html() wraps around it
+  expect_match(hidden[[1]]$content, '^<div class="sd-page" id="a">')
 })
 
 test_that("a parse that can't be saved doesn't stop the survey", {
@@ -301,14 +342,19 @@ test_that("a build calls quarto inspect once and keeps mid-render edits", {
       list(formats = list(html = list(metadata = list())))
     },
     render_survey_qmd = function(paths, ...) {
-      writeLines("<html><head></head><body></body></html>", paths$root_html)
+      writeLines(
+        '<html><head></head><body><div class="sd-page" id="p"></div></body></html>',
+        paths$root_html
+      )
       write("Edited while rendering", paths$qmd, append = TRUE)
       writeLines("written by a chunk", "data/design.csv")
     }
   )
   suppressMessages(build_survey(paths))
   expect_equal(inspected, 1)
-  expect_false(file.exists(paths$target_pages)) # parsed again next session
+  # The build parsed the survey too, so a deployed copy starts without it
+  expect_false(survey_files_need_updating(paths))
+  expect_equal(readRDS(paths$target_pages)[[1]]$id, "p")
   # Only the edit to survey.qmd counts, not the file the render wrote
   expect_equal(
     build_problem(paths),

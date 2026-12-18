@@ -550,7 +550,7 @@ NON_SURVEY_FILES <- c(
   # What a build writes
   "_survey/", "survey_files/", "survey_cache/", "/survey.html",
   "/surveydown.lua",
-  # Not part of the build: run_config() tracks it (see parsed_fingerprint())
+  # Not part of the build: the app reads it at each start
   "/app.R",
   # What a running survey writes
   "preview_data.csv", "local_data.csv", "*.log",
@@ -622,8 +622,8 @@ is_ignored_file <- function(files, patterns = ignore_patterns()) {
 
 #' Build a survey without running it
 #'
-#' Renders `survey.qmd` and saves the result in the `_survey` folder, which the
-#' app runs from. You don't need this function when you run your survey on your
+#' Renders `survey.qmd`, parses its pages and questions, and saves the result
+#' in the `_survey` folder, which the app runs from. You don't need this function when you run your survey on your
 #' own computer, since [sd_ui()] builds it whenever it has changed. Use it in
 #' scripts that deploy or test a survey, where `sd_ui()` runs as it does on a
 #' server and never renders (see [sd_ui()] for when that is).
@@ -680,8 +680,9 @@ has_terminal <- function() {
   )
 }
 
-# Build the survey: read survey.qmd's YAML, render it, and save everything
-# the app runs from in '_survey/'. This is the only place Quarto is called.
+# Build the survey: read survey.qmd's YAML, render it, parse its pages and
+# questions, and save everything the app runs from in '_survey/'. This is the
+# only place Quarto is called.
 build_survey <- function(paths) {
   message("Building the survey...rendering survey files...")
 
@@ -690,7 +691,7 @@ build_survey <- function(paths) {
   qmd_hash <- hash_file(paths$qmd)
 
   # Drop the last build first, so a build that fails halfway is not taken for
-  # a finished one, and the pages are parsed again
+  # a finished one
   unlink(c(
     paths$target_html,
     paths$target_head,
@@ -724,6 +725,9 @@ build_survey <- function(paths) {
   fingerprint <- survey_fingerprint(paths)
   fingerprint$files[[paths$qmd]] <- qmd_hash
   write_fingerprint(fingerprint, paths$target_build)
+
+  # After build.yml, which the parse's fingerprint covers
+  parse_survey(paths)
 }
 
 # TRUE if '_survey/' holds everything sd_ui() and run_config() need to run
@@ -817,10 +821,9 @@ survey_fingerprint <- function(paths) {
   fingerprint_files(c(paths$qmd, find_survey_files()))
 }
 
-# What the parsed pages and questions depend on: the build, its settings,
-# and app.R (questions sd_show_if() names start hidden)
+# What the parsed pages and questions depend on: the build and its settings
 parsed_fingerprint <- function(paths) {
-  fingerprint_files(c(paths$app, paths$target_build, paths$target_settings))
+  fingerprint_files(c(paths$target_build, paths$target_settings))
 }
 
 # The surveydown version and a hash of each file. The files are sorted the

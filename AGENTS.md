@@ -142,7 +142,7 @@ When a survey runs, the package creates a `_survey/` folder that caches parsed s
 - `questions.yml`: Question metadata and structure
 - `settings.yml`: Complete configuration (theme-settings, survey-settings, system-messages)
 - `build.yml`: Fingerprint of the last build: the surveydown version and a hash of every file in the project, except hidden files, `NON_SURVEY_FILES` (in `R/ui.R`) and what the user's `.surveyignore` lists. Add any file that a running survey writes to `NON_SURVEY_FILES`, or it triggers rebuilds
-- `parsed.yml`: Fingerprint of the last parse: the version and a hash of `app.R`, `build.yml` and `settings.yml`
+- `parsed.yml`: Fingerprint of the last parse: the version and a hash of `build.yml` and `settings.yml`. Every build parses (`parse_survey()` in `R/config.R`), so a deployed survey starts without parsing. The parse doesn't depend on `app.R`: the questions `sd_show_if()` names are hidden at each session start (`hide_show_if_targets()`)
 
 This caching system prevents re-rendering on every app reload. Both checks compare fingerprints, never timestamps:
 - `find_build_problem()` in `R/ui.R` decides whether to rebuild. `build_survey()` is the only place Quarto is called (one `quarto inspect`, one `quarto render`). `sd_ui()` builds only where `is_local_session()` is `TRUE`. A server never builds: it stops if the build is missing or `survey.qmd` changed, and otherwise runs from the build it has. `sd_build()` builds anywhere.

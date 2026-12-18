@@ -10,8 +10,8 @@ sd_build()
 Called for its side effect; returns \code{NULL} invisibly.
 }
 \description{
-Renders \code{survey.qmd} and saves the result in the \verb{_survey} folder, which the
-app runs from. You don't need this function when you run your survey on your
+Renders \code{survey.qmd}, parses its pages and questions, and saves the result
+in the \verb{_survey} folder, which the app runs from. You don't need this function when you run your survey on your
 own computer, since \code{\link[=sd_ui]{sd_ui()}} builds it whenever it has changed. Use it in
 scripts that deploy or test a survey, where \code{sd_ui()} runs as it does on a
 server and never renders (see \code{\link[=sd_ui]{sd_ui()}} for when that is).

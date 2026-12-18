@@ -86,7 +86,7 @@ is_mc_type_question <- function(question) {
 
 # Get IDs of all MC-type questions from question structure
 get_mc_question_ids <- function(question_structure) {
-  names(which(sapply(question_structure, is_mc_type_question)))
+  names(which(vapply(question_structure, is_mc_type_question, logical(1))))
 }
 
 # Load shuffled settings from YAML if not provided
@@ -107,7 +107,11 @@ load_shuffled_settings <- function(shuffled, all_shuffled) {
 
 # Get IDs of all matrix-type questions from question structure
 get_matrix_question_ids <- function(question_structure) {
-  names(which(sapply(question_structure, function(q) isTRUE(q$is_matrix))))
+  names(which(vapply(
+    question_structure,
+    function(q) isTRUE(q$is_matrix),
+    logical(1)
+  )))
 }
 
 # Determine which questions should be shuffled
@@ -192,32 +196,10 @@ run_config <- function() {
   if (survey_files_need_updating(paths)) {
     message("Changes detected...re-parsing survey contents...")
 
-    html_content <- rvest::read_html(paths$target_html)
-    question_structure <- extract_question_structure_html(html_content)
-
-    # Load shuffled settings from YAML if not provided
-    shuffled_settings <- load_shuffled_settings(shuffled, all_shuffled)
-    shuffled <- shuffled_settings$shuffled
-    all_shuffled <- shuffled_settings$all_shuffled
-
-    # Determine which questions should be shuffled (warn on fresh parse)
-    question_shuffled <- determine_shuffled_questions(
-      question_structure,
-      shuffled,
-      all_shuffled,
-      warn_invalid = TRUE
-    )
-
-    pages <- extract_html_pages(
-      html_content,
-      required_questions,
-      all_required,
-      show_if,
-      question_shuffled,
-      question_structure
-    )
-
-    save_parsed_survey(paths, pages, question_structure)
+    parsed <- parse_survey(paths, settings)
+    pages <- parsed$pages
+    question_structure <- parsed$question_structure
+    question_shuffled <- parsed$question_shuffled
   } else {
     message('No changes detected. Importing contents from "_survey" folder.')
 
@@ -236,6 +218,8 @@ run_config <- function() {
       all_shuffled
     )
   }
+
+  pages <- hide_show_if_targets(pages, show_if)
 
   # Get page and question IDs
   page_ids <- sapply(pages, function(p) p$id)
@@ -327,6 +311,75 @@ get_paths <- function() {
   return(paths)
 }
 
+# Parse the pages and questions from '_survey/survey.html' and save them in
+# '_survey/'. This needs neither Quarto nor a Shiny session, so every build
+# does it, and a deployed survey starts without parsing.
+parse_survey <- function(paths, settings = read_settings_yaml()) {
+  html_content <- rvest::read_html(paths$target_html)
+  question_structure <- extract_question_structure_html(html_content)
+
+  shuffled_settings <- load_shuffled_settings(
+    settings$`shuffled`,
+    isTRUE(settings$`all-shuffled`)
+  )
+  question_shuffled <- determine_shuffled_questions(
+    question_structure,
+    shuffled_settings$shuffled,
+    shuffled_settings$all_shuffled,
+    warn_invalid = TRUE
+  )
+
+  pages <- extract_html_pages(
+    html_content,
+    settings$`required`,
+    isTRUE(settings$`all-required`),
+    question_shuffled,
+    question_structure
+  )
+
+  save_parsed_survey(paths, pages, question_structure)
+  list(
+    pages = pages,
+    question_structure = question_structure,
+    question_shuffled = question_shuffled
+  )
+}
+
+# Start the questions that sd_show_if() names hidden. This is done at each
+# session start rather than in the saved pages, since the conditions are set
+# in app.R, which a build doesn't depend on. Only pages with such a question
+# are changed.
+hide_show_if_targets <- function(pages, show_if) {
+  targets <- show_if$targets
+  if (length(targets) == 0) {
+    return(pages)
+  }
+  lapply(pages, function(page) {
+    hidden <- intersect(page$questions, targets)
+    if (length(hidden) == 0) {
+      return(page)
+    }
+    # The page's element, without the <html> and <body> that read_html() adds
+    page_html <- rvest::html_element(xml2::read_html(page$content), "body > *")
+    for (question_id in hidden) {
+      container <- rvest::html_element(
+        page_html,
+        paste0("[data-question-id='", question_id, "']")
+      )
+      if (!is.na(container)) {
+        style <- xml2::xml_attr(container, "style")
+        xml2::xml_attr(container, "style") <- if (is.na(style)) {
+          "display: none;"
+        } else {
+          paste(style, "display: none;")
+        }
+      }
+    }
+    page$content <- as.character(page_html)
+    page
+  })
+}
+
 # Decide whether the pages and questions must be parsed again from
 # '_survey/survey.html'. Like find_build_problem(), this compares
 # fingerprints, not timestamps. Parsing doesn't need Quarto.
@@ -351,17 +404,8 @@ save_parsed_survey <- function(paths, pages, question_structure) {
         write_fingerprint(parsed_fingerprint(paths), paths$target_parsed)
       })
       message(
-        "Survey content saved to:\n  ",
-        paste(
-          c(
-            paths$target_html,
-            paths$target_head,
-            paths$target_pages,
-            paths$target_questions,
-            paths$target_settings
-          ),
-          collapse = "\n  "
-        )
+        "Parsed pages and questions saved to:\n  ",
+        paste(c(paths$target_pages, paths$target_questions), collapse = "\n  ")
       )
     },
     error = function(e) {
@@ -1234,7 +1278,6 @@ extract_html_pages <- function(
   html_content,
   required_questions,
   all_required,
-  show_if,
   question_shuffled = list(),
   question_structure = NULL
 ) {
@@ -1309,14 +1352,6 @@ extract_html_pages <- function(
         }
         required_question_ids <- c(required_question_ids, question_id)
       }
-      if (!is.null(show_if)) {
-        if (question_id %in% show_if$targets) {
-          current_style <- xml2::xml_attr(container, "style")
-          new_style <- paste(current_style, "display: none;", sep = " ")
-          xml2::xml_attr(container, "style") <- new_style
-        }
-      }
-
       # Check if this question needs shuffling
       # For MC questions: shuffled options (replace with placeholder)
       # For matrix questions: shuffled rows via JavaScript (keep original HTML)
