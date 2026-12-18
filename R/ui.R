@@ -17,6 +17,41 @@
 #' If `barcolor` is not specified or is `NULL`, the default theme color will be
 #' used. If `barposition` is not specified, it defaults to 'top'.
 #'
+#' @section When the survey is rebuilt:
+#' The survey is rendered once, and the app then runs from the `_survey`
+#' folder. On your own computer, it is rendered again when the contents of any
+#' file in the project folder change. Hidden files, `app.R`, response data (`preview_data.csv`,
+#' `local_data.csv` and SQLite databases), log files, and folders such as
+#' `renv` and `rsconnect` don't count. To leave out more files, list them in a
+#' file named `.surveyignore` in the project folder, one per line:
+#'
+#' \preformatted{
+#' # Lines starting with # are comments
+#' notes.docx
+#' *.xlsx
+#' drafts/
+#' data/raw_*.csv
+#' }
+#'
+#' `*` stands for any characters in a name and `?` for one. A name without a
+#' slash matches in every folder; one with a slash inside it is a path from the
+#' project folder. Use this for files that your app writes while it runs, or
+#' the survey is rebuilt each time they change.
+#'
+#' @section On a server:
+#' A deployed survey is never rendered on the server, so Quarto isn't needed
+#' there. Run the survey on your own computer after your last edit, then deploy
+#' the `_survey` folder with the other files. If that folder is missing or
+#' incomplete, or if `survey.qmd` was edited after the last build, the survey
+#' doesn't start: its page, and the app's log, say why and how to fix it. If
+#' other files differ, or the server has another version of
+#' surveydown, the app runs from the existing build and says so in the log.
+#'
+#' R counts as running on your own computer when it is interactive, was started
+#' from a terminal, or runs inside RStudio or Positron. Anything else counts as
+#' a server, including scripts run by a scheduler, a CI service, or an AI agent.
+#' Build the survey there with [sd_build()].
+#'
 #' @examples
 #' if (interactive()) {
 #'   library(surveydown)
@@ -37,7 +72,8 @@
 #'   # This creates survey.qmd and app.R - launch the survey using app.R
 #' }
 #'
-#' @seealso `sd_server()` for creating the server-side logic of the survey
+#' @seealso `sd_server()` for creating the server-side logic of the survey, and
+#' `sd_build()` for rendering a survey without running it
 #'
 #' @export
 sd_ui <- function() {
@@ -47,17 +83,30 @@ sd_ui <- function() {
   # Get paths to files and create '_survey' folder if necessary
   paths <- get_paths()
 
-  needs_updating <- survey_needs_updating(paths)
-
-  # When nothing changed, read the display settings from the cached
-  # '_survey/settings.yml' instead of running quarto_inspect() (a 1-3s
-  # subprocess) and rewriting settings.yml (which would bump its mtime and
-  # force run_config() to re-parse all pages). This makes app startup with
-  # a warm cache near-instant. Falls back to the full inspect path if the
-  # cached settings are missing or unreadable.
-  cached <- NULL
-  if (!needs_updating) {
-    cached <- read_cached_theme_settings(paths)
+  # Surveys are built where they are written, never on a server: there the app
+  # runs from the build in '_survey/', or shows why that build can't be used
+  not_built$active <- FALSE
+  local <- is_local_session()
+  problem <- find_build_problem(paths, local)
+  if (!is.null(problem)) {
+    if (local && quarto_available()) {
+      message(problem$reason)
+      build_survey(paths)
+    } else if (problem$can_run) {
+      message(
+        problem$reason,
+        "\nThe survey runs from the existing build. ",
+        if (local) {
+          "To update it, install Quarto and run the survey again."
+        } else {
+          "To update it, run the survey on your own computer and redeploy."
+        }
+      )
+    } else if (local) {
+      stop_no_quarto(problem$reason)
+    } else {
+      return(not_built_page(problem$reason))
+    }
   }
 
   # The head's fonts are files in '_survey/fonts', served at FONTS_PREFIX
@@ -66,46 +115,11 @@ sd_ui <- function() {
     shiny::addResourcePath(FONTS_PREFIX, paths$target_fonts)
   }
 
-  if (!is.null(cached)) {
-    barcolor <- cached$barcolor
-    barposition <- cached$barposition
-    footer <- cached$footer
-    head_content <- readRDS(paths$target_head)
-  } else {
-    # Get metadata from the 'survey.qmd' file
-    metadata <- quarto::quarto_inspect("survey.qmd")
-
-    theme <- get_theme(metadata)
-    default_theme <- FALSE
-    if ("default" %in% theme) {
-      default_theme <- TRUE
-    }
-    barcolor <- get_barcolor(metadata)
-    barposition <- get_barposition(metadata)
-    footer <- get_footer(metadata)
-
-    # Create settings YAML file from survey.qmd YAML metadata BEFORE rendering
-    # This ensures custom messages are available when sd_nav() is called during rendering
-    create_settings_yaml(paths, metadata)
-
-    # Render the 'survey.qmd' file if changes detected
-    if (needs_updating) {
-      message("Changes detected...rendering survey files...")
-      render_survey_qmd(paths, default_theme, theme)
-
-      # Move rendered file
-      fs::file_move(paths$root_html, paths$target_html)
-
-      # Extract head content and save
-      html_content <- rvest::read_html(paths$target_html)
-      head_content <- extract_head_content(html_content, paths$target_fonts)
-      saveRDS(head_content, paths$target_head)
-      shiny::addResourcePath(FONTS_PREFIX, paths$target_fonts)
-    } else {
-      # If no changes, just load head content from '_survey/head.rds'
-      head_content <- readRDS(paths$target_head)
-    }
-  }
+  head_content <- readRDS(paths$target_head)
+  theme_settings <- read_cached_theme_settings(paths)
+  barcolor <- theme_settings$barcolor
+  barposition <- theme_settings$barposition
+  footer <- theme_settings$footer
 
   # Create the UI
   shiny::tagList(
@@ -242,27 +256,6 @@ process_links <- function(text) {
   return(text)
 }
 
-get_footer <- function(metadata) {
-  # Get the metadata safely
-  meta <- metadata$formats$html$metadata
-  if (is.null(meta)) {
-    return("")
-  }
-
-  # Get footer-related fields (kebab-case only)
-  footer_left <- get_yaml_value(metadata, "footer-left")
-  footer_right <- get_yaml_value(metadata, "footer-right")
-  footer_center <- get_yaml_value(metadata, "footer-center")
-  plain_footer <- meta$footer
-
-  # If footer-center doesn't exist but plain footer does, use plain footer
-  if (is.null(footer_center) && !is.null(plain_footer)) {
-    footer_center <- plain_footer
-  }
-
-  return(build_footer_html(footer_left, footer_center, footer_right))
-}
-
 # Build the footer HTML from the three footer text sections. Returns ""
 # when all sections are empty or NULL.
 build_footer_html <- function(footer_left, footer_center, footer_right) {
@@ -304,11 +297,10 @@ build_footer_html <- function(footer_left, footer_center, footer_right) {
   ))
 }
 
-# Read the display settings sd_ui() needs from the cached
-# '_survey/settings.yml' (written by create_settings_yaml on the last full
-# startup). Returns NULL if the file is missing, unreadable, or lacks the
-# theme-settings section, in which case the caller falls back to running
-# quarto_inspect() on survey.qmd.
+# Read the display settings sd_ui() needs from '_survey/settings.yml'
+# (written by create_settings_yaml() at the last build). Returns NULL if the
+# file is missing, unreadable, or lacks the theme-settings section, in which
+# case the survey has to be rebuilt.
 read_cached_theme_settings <- function(paths) {
   if (!fs::file_exists(paths$target_settings)) {
     return(NULL)
@@ -519,7 +511,7 @@ get_shuffled <- function(metadata) {
     return(NULL)
   }
 
-  # quarto::quarto_inspect() converts a YAML list of single-key maps into a
+  # quarto_inspect() converts a YAML list of single-key maps into a
 
   # data.frame when ALL items are key-value pairs (e.g., all questions have
   # index specifications). Convert it back to the expected list-of-named-lists.
@@ -555,64 +547,336 @@ get_show_previous <- function(metadata) {
   return(parse_yaml_boolean(show_previous))
 }
 
-find_all_yaml_files <- function() {
-  # Find all yml files
-  all_files <- list.files(
-    path = ".",
-    pattern = "\\.(yml|yaml)$",
-    recursive = TRUE,
-    full.names = TRUE
-  )
+# Files whose changes never call for a rebuild, written as in '.surveyignore'
+NON_SURVEY_FILES <- c(
+  # What a build writes
+  "_survey/", "survey_files/", "survey_cache/", "/survey.html",
+  "/surveydown.lua",
+  # Not part of the build: the app reads it at each start
+  "/app.R",
+  # What a running survey writes
+  "preview_data.csv", "local_data.csv", "*.log",
+  "*.sqlite", "*.sqlite3", "*.db", "*-wal", "*-shm", "*-journal",
+  # Package libraries, deployment records and editor files
+  "renv/", "packrat/", "node_modules/", "venv/", "rsconnect/",
+  "manifest.json", "*.Rproj", "~$*"
+)
 
-  # Exclude the _survey/ directory
-  yaml_files <- all_files[!grepl("^\\./?\\_survey/", all_files)]
-
-  return(unique(yaml_files))
+# Every file in the project that a rebuild may depend on: all of them, except
+# hidden files, NON_SURVEY_FILES, and what the user's '.surveyignore' lists.
+# Files are left out by name rather than picked by name: a file tracked for
+# nothing costs a rebuild, but a file missed means the survey silently keeps
+# running an old build.
+find_survey_files <- function(dir = NULL, patterns = ignore_patterns()) {
+  entries <- list.files(if (is.null(dir)) "." else dir)
+  if (!is.null(dir)) {
+    entries <- file.path(dir, entries)
+  }
+  is_dir <- dir.exists(entries)
+  entries <- entries[!is_ignored(entries, patterns, is_dir)]
+  is_dir <- dir.exists(entries)
+  # Ignored folders are never opened: a package library holds many files
+  nested <- lapply(entries[is_dir], find_survey_files, patterns = patterns)
+  c(entries[!is_dir], unlist(nested))
 }
 
-survey_needs_updating <- function(paths) {
-  # Re-render if any of the target files are missing
-  # (a missing settings.yml alone doesn't require a re-render: the
-  # quarto_inspect fallback path in sd_ui() recreates it)
-  targets <- c(paths$target_html, paths$target_head, paths$target_fonts)
-  if (any(!fs::file_exists(targets))) {
-    return(TRUE)
+ignore_patterns <- function() {
+  user <- character(0)
+  if (file.exists(".surveyignore")) {
+    user <- trimws(readLines(".surveyignore", warn = FALSE))
+    user <- user[nzchar(user) & !startsWith(user, "#")]
+  }
+  c(NON_SURVEY_FILES, user)
+}
+
+# TRUE for each path that a pattern matches. A pattern that ends in a slash
+# matches only folders. One with a slash elsewhere is a path from the project
+# folder; any other matches a name in every folder.
+is_ignored <- function(paths, patterns, is_dir = FALSE) {
+  ignored <- rep(FALSE, length(paths))
+  for (pattern in patterns) {
+    folders_only <- endsWith(pattern, "/")
+    pattern <- sub("/+$", "", pattern)
+    anchored <- grepl("/", pattern, fixed = TRUE)
+    pattern <- sub("^\\.?/+", "", pattern)
+    regex <- gsub("([][{}()+^$|\\\\.])", "\\\\\\1", pattern)
+    regex <- gsub("?", "[^/]", gsub("*", "[^/]*", regex, fixed = TRUE), fixed = TRUE)
+    target <- if (anchored) paths else basename(paths)
+    ignored <- ignored |
+      (grepl(paste0("^", regex, "$"), target) & (is_dir | !folders_only))
+  }
+  ignored
+}
+
+# TRUE for each file that is ignored itself or sits in an ignored folder
+is_ignored_file <- function(files, patterns = ignore_patterns()) {
+  vapply(
+    files,
+    function(file) {
+      parts <- strsplit(file, "/", fixed = TRUE)[[1]]
+      levels <- Reduce(file.path, parts, accumulate = TRUE)
+      any(is_ignored(levels, patterns, seq_along(levels) < length(levels)))
+    },
+    logical(1),
+    USE.NAMES = FALSE
+  )
+}
+
+#' Build a survey without running it
+#'
+#' Renders `survey.qmd`, parses its pages and questions, and saves the result
+#' in the `_survey` folder, which the app runs from. You don't need this function when you run your survey on your
+#' own computer, since [sd_ui()] builds it whenever it has changed. Use it in
+#' scripts that deploy or test a survey, where `sd_ui()` runs as it does on a
+#' server and never renders (see [sd_ui()] for when that is).
+#'
+#' Run it from the folder that holds `survey.qmd` and `app.R`. It always
+#' renders, even if nothing changed. Quarto must be installed.
+#'
+#' @return Called for its side effect; returns `NULL` invisibly.
+#'
+#' @examples
+#' if (interactive()) {
+#'   # In the survey's folder, before deploying it from a script:
+#'   surveydown::sd_build()
+#' }
+#'
+#' @seealso [sd_ui()]
+#'
+#' @export
+sd_build <- function() {
+  check_files_missing()
+  # Checked first, since building starts by removing the last build
+  if (!quarto_available()) {
+    stop_no_quarto()
+  }
+  build_survey(get_paths())
+  message("The survey is built. Deploy the '_survey' folder with the other files.")
+  invisible(NULL)
+}
+
+# TRUE if a person seems to be running R at this computer, so a survey may be
+# built: R is interactive, was started from a terminal (as Positron's Run
+# button does) or from an R session in one, or runs inside RStudio or Positron
+# (e.g., as a background job). Hosts start R in none of these ways.
+is_local_session <- function() {
+  interactive() ||
+    isatty(stdin()) ||
+    has_terminal() ||
+    Sys.getenv("RSTUDIO") == "1" ||
+    Sys.getenv("POSITRON") == "1"
+}
+
+# TRUE if the process belongs to a terminal, even one its input doesn't come
+# from. Never on Windows, which has no /dev/tty. `raw` is needed: file() would
+# otherwise look for compressed content, and fail or wait for input.
+has_terminal <- function() {
+  tryCatch(
+    {
+      con <- file("/dev/tty", "r", raw = TRUE)
+      close(con)
+      TRUE
+    },
+    error = function(e) FALSE,
+    warning = function(w) FALSE
+  )
+}
+
+# Build the survey: read survey.qmd's YAML, render it, parse its pages and
+# questions, and save everything the app runs from in '_survey/'. This is the
+# only place Quarto is called.
+build_survey <- function(paths) {
+  message("Building the survey...rendering survey files...")
+
+  # Taken before rendering, so an edit made to survey.qmd while it renders is
+  # still seen as a change at the next start
+  qmd_hash <- hash_file(paths$qmd)
+
+  # Drop the last build first, so a build that fails halfway is not taken for
+  # a finished one
+  unlink(c(
+    paths$target_html,
+    paths$target_head,
+    paths$target_build,
+    paths$target_parsed,
+    paths$target_pages,
+    paths$target_questions
+  ))
+
+  metadata <- quarto_inspect(paths$qmd)
+  theme <- get_theme(metadata)
+  get_barcolor(metadata) # Stops if the color is invalid
+
+  # Create settings YAML file from survey.qmd YAML metadata BEFORE rendering
+  # This ensures custom messages are available when sd_nav() is called during rendering
+  create_settings_yaml(paths, metadata)
+
+  render_survey_qmd(paths, "default" %in% theme, theme)
+
+  # Move rendered file
+  fs::file_move(paths$root_html, paths$target_html)
+
+  # Extract head content and save
+  html_content <- rvest::read_html(paths$target_html)
+  head_content <- extract_head_content(html_content, paths$target_fonts)
+  saveRDS(head_content, paths$target_head)
+
+  # Last, record what this build was made from (see find_build_problem()).
+  # The other files are read now: the survey's code may write some of them
+  # while it renders, which would otherwise call for a rebuild at every start.
+  fingerprint <- survey_fingerprint(paths)
+  fingerprint$files[[paths$qmd]] <- qmd_hash
+  write_fingerprint(fingerprint, paths$target_build)
+
+  # After build.yml, which the parse's fingerprint covers
+  parse_survey(paths)
+}
+
+# TRUE if '_survey/' holds everything sd_ui() and run_config() need to run
+# the survey without Quarto: the rendered HTML, the extracted head, and the
+# settings (with the theme settings sd_ui() reads).
+survey_cache_complete <- function(paths) {
+  targets <- c(paths$target_html, paths$target_head)
+  all(fs::file_exists(targets)) && !is.null(read_cached_theme_settings(paths))
+}
+
+# Find out whether the build in '_survey/' is current. Returns NULL if it is;
+# otherwise a list with the `reason` it isn't and `can_run`, whether a server
+# may run the survey from it all the same. Compares a fingerprint of the
+# survey's source files (content hashes, not timestamps) with the one saved in
+# '_survey/build.yml' at the last build. A deployed copy of a survey has the
+# same file contents as the machine it was built on, however the host
+# handles file timestamps.
+find_build_problem <- function(paths, local = is_local_session()) {
+  problem <- function(can_run, ...) {
+    list(reason = paste0(...), can_run = can_run)
   }
 
-  # Re-render if '_survey/survey.html' is out of date with 'survey.qmd'
-  time_qmd <- file.info(paths$qmd)$mtime
-  time_html <- file.info(paths$target_html)$mtime
-
-  if (time_qmd > time_html) {
-    return(TRUE)
+  if (!survey_cache_complete(paths)) {
+    return(problem(
+      FALSE,
+      "No complete build of this survey was found in '_survey/'."
+    ))
+  }
+  if (!fs::dir_exists(paths$target_fonts)) {
+    return(problem(
+      TRUE,
+      "The build in '_survey/' has no 'fonts' folder, so fonts and some ",
+      "icons are missing."
+    ))
   }
 
-  # Re-render if the installed surveydown package is newer than the cached
-  # render: the package's JS/CSS are embedded in the rendered output and
-  # the settings.yml format may have changed, so a stale cache would keep
-  # serving assets from the old package version
-  pkg_desc <- system.file("DESCRIPTION", package = "surveydown")
-  if (nzchar(pkg_desc)) {
-    time_pkg <- file.info(pkg_desc)$mtime
-    if (!is.na(time_pkg) && time_pkg > time_html) {
-      return(TRUE)
-    }
+  built <- read_fingerprint(paths$target_build)
+  if (is.null(built)) {
+    return(problem(
+      TRUE,
+      "The build in '_survey/' was made with a surveydown version older ",
+      "than 1.6.0."
+    ))
   }
 
-  # Find all YAML files
-  yaml_files <- find_all_yaml_files()
-
-  # Check if any YAML file is newer than the rendered HTML
-  for (yaml_file in yaml_files) {
-    if (fs::file_exists(yaml_file)) {
-      time_yml <- file.info(yaml_file)$mtime
-      if (time_yml > time_html) {
-        return(TRUE)
-      }
-    }
+  # The survey's files changed. Only the running app could have changed them
+  # on a server, and it has no reason to write to survey.qmd: if that differs,
+  # it was edited but not built before it was deployed.
+  current <- survey_fingerprint(paths)
+  changed <- find_changed_files(built$files, current$files, paths, local)
+  if (length(changed) > 0) {
+    shown <- utils::head(changed, 10)
+    more <- length(changed) - length(shown)
+    return(problem(
+      !(paths$qmd %in% changed),
+      "Changed since the last build: ",
+      paste(shown, collapse = ", "),
+      if (more > 0) paste0(" and ", more, " more"),
+      "."
+    ))
   }
 
-  return(FALSE)
+  # A different surveydown version: its JS/CSS are embedded in the build
+  if (!identical(built$surveydown, current$surveydown)) {
+    return(problem(
+      TRUE,
+      "The build in '_survey/' was made with surveydown ", built$surveydown,
+      ", but surveydown ", current$surveydown, " is installed."
+    ))
+  }
+
+  NULL
+}
+
+# Files that differ between the last build and now. A server often lacks files
+# that weren't deployed, or has some of its own, so there a file that was only
+# added or removed doesn't count.
+find_changed_files <- function(built, current, paths, local) {
+  # Files ignored since the last build no longer count
+  built <- built[names(built) == paths$qmd | !is_ignored_file(names(built))]
+  both <- intersect(names(built), names(current))
+  edited <- both[!mapply(identical, built[both], current[both])]
+  if (!local) {
+    return(edited)
+  }
+  c(edited, setdiff(union(names(built), names(current)), both))
+}
+
+# What a build depends on: survey.qmd and the project's other files
+survey_fingerprint <- function(paths) {
+  fingerprint_files(c(paths$qmd, find_survey_files()))
+}
+
+# What the parsed pages and questions depend on: the build and its settings
+parsed_fingerprint <- function(paths) {
+  fingerprint_files(c(paths$target_build, paths$target_settings))
+}
+
+# The surveydown version and a hash of each file. The files are sorted the
+# same way in every locale.
+fingerprint_files <- function(files) {
+  files <- sort(unique(files[file.exists(files)]), method = "radix")
+  list(
+    surveydown = as.character(utils::packageVersion("surveydown")),
+    files = stats::setNames(lapply(files, hash_file), files)
+  )
+}
+
+# Line endings are left out of the hash, since git may change them between
+# machines. Large files are hashed as they are, without reading them into
+# memory.
+hash_file <- function(file) {
+  size <- file.size(file)
+  if (is.na(size) || size > 10e6) {
+    return(unname(tools::md5sum(file)))
+  }
+  bytes <- tryCatch(
+    suppressWarnings(readBin(file, "raw", size)),
+    error = function(e) NULL
+  )
+  if (is.null(bytes)) {
+    return("unreadable")
+  }
+  cli::hash_raw_md5(bytes[bytes != as.raw(13)])
+}
+
+write_fingerprint <- function(fingerprint, path) {
+  yaml::write_yaml(fingerprint, path)
+}
+
+# Returns NULL if the file is missing or isn't a fingerprint
+read_fingerprint <- function(path) {
+  if (!file.exists(path)) {
+    return(NULL)
+  }
+  fingerprint <- tryCatch(yaml::read_yaml(path), error = function(e) NULL)
+  if (
+    !is.list(fingerprint) ||
+      is.null(fingerprint$surveydown) ||
+      is.null(fingerprint$files)
+  ) {
+    return(NULL)
+  }
+  list(
+    surveydown = as.character(fingerprint$surveydown),
+    files = lapply(fingerprint$files, as.character)
+  )
 }
 
 render_survey_qmd <- function(paths, default_theme = TRUE, theme = NULL) {
@@ -658,7 +922,7 @@ render_survey_qmd <- function(paths, default_theme = TRUE, theme = NULL) {
   }
 
   # Render the survey.qmd file
-  quarto::quarto_render(
+  quarto_render(
     input = paths$qmd,
     metadata = render_metadata,
     pandoc_args = c(

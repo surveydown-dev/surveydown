@@ -77,6 +77,7 @@ Tests are located in `tests/testthat/` and use the `testthat` framework. Current
 - `test-reserved-ids.R`: Validation of reserved IDs and ID checking logic
 - `test-all-data.R`: Testing for the `all_data` reactive values list functionality
 - `test-db-modes.R`: `sd_db_connect()` signature, deprecated `ignore` argument, and `get_session_data()` CSV routing
+- `test-build-fingerprint.R`: When a survey is rebuilt or parsed again, that a build calls `quarto inspect` once, and that a server never builds
 - `test-blank-value.R`: `is_blank_value()`, the check for an empty stored answer, with answers that are not strings (a `date` question stores a `Date`)
 
 **Manual Testing:**
@@ -85,7 +86,7 @@ Survey functionality is typically tested manually using the `test_survey/` direc
 
 1. Make changes to package source files in `R/`
 2. Run `devtools::load_all()` to reload the package
-3. Navigate to `test_survey/` and run the survey app
+3. Navigate to `test_survey/` and run the survey app. Without a terminal (an agent or CI), `sd_ui()` never renders, so call `sd_build()` first and after every edit
 4. Verify changes work as expected
 
 ## Architecture
@@ -140,8 +141,14 @@ When a survey runs, the package creates a `_survey/` folder that caches parsed s
 - `pages.rds`: Structured page data
 - `questions.yml`: Question metadata and structure
 - `settings.yml`: Complete configuration (theme-settings, survey-settings, system-messages)
+- `build.yml`: Fingerprint of the last build: the surveydown version and a hash of every file in the project, except hidden files, `NON_SURVEY_FILES` (in `R/ui.R`) and what the user's `.surveyignore` lists. Add any file that a running survey writes to `NON_SURVEY_FILES`, or it triggers rebuilds
+- `parsed.yml`: Fingerprint of the last parse: the version and a hash of `build.yml` and `settings.yml`. Every build parses (`parse_survey()` in `R/config.R`), so a deployed survey starts without parsing. The parse doesn't depend on `app.R`: the questions `sd_show_if()` names are hidden at each session start (`hide_show_if_targets()`)
 
-This caching system prevents re-rendering on every app reload. Changes to `survey.qmd` or `app.R` trigger re-parsing.
+This caching system prevents re-rendering on every app reload. Both checks compare fingerprints, never timestamps:
+- `find_build_problem()` in `R/ui.R` decides whether to rebuild. `build_survey()` is the only place Quarto is called (one `quarto inspect`, one `quarto render`). `sd_ui()` builds only where `is_local_session()` is `TRUE`. A server never builds: if the build is missing or `survey.qmd` changed, `sd_ui()` returns a page that says why (`not_built_page()` in `R/quarto.R`) and `sd_server()` does nothing, and otherwise runs from the build it has. `sd_build()` builds anywhere.
+- `survey_files_need_updating()` in `R/config.R` decides whether to parse `survey.html` again, which doesn't need Quarto.
+
+Reinstalling the same package version does not trigger a rebuild, so delete `_survey/` after changing the package's CSS or JS.
 
 The `settings.yml` structure has 3 sections:
 - `theme-settings`: Visual configuration (barcolor, etc.)
@@ -402,7 +409,7 @@ Database functions in `R/db.R` use the `pool` package for connection pooling and
 
 - **Multi-language support**: System messages support English, German, Spanish, French, Italian, and Simplified Chinese via the `system_language` parameter.
 
-- **Resource paths**: The `.onAttach()` function in `R/util.R` registers resource paths for `_survey`, `images`, `css`, `js`, and `www` folders using `shiny::addResourcePath()`.
+- **Resource paths**: The `.onAttach()` function in `R/util.R` registers resource paths for the `images`, `css`, `js`, and `www` folders using `shiny::addResourcePath()`. Never register `_survey`: anyone could then download its files. Only `_survey/fonts` is served.
 
 ## Documentation
 

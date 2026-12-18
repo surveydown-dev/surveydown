@@ -180,6 +180,12 @@ extract_question_refs <- function(expr) {
 #' @importFrom utils head tail
 #' @export
 sd_server <- function(db = NULL) {
+    # sd_ui() found no build to run the survey from and shows a page that
+    # says why (see not_built_page())
+    if (not_built$active) {
+        return(invisible(NULL))
+    }
+
     # 1. Initialize local variables ----
 
     # Get input, output, and session from the parent environment

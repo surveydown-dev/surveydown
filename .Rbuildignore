@@ -14,7 +14,7 @@
 ^foo\.R$
 ^doc$
 ^Meta$
-build.R
+^build\.R$
 ^AGENTS\.md$
 ^cran-comments\.md$
 ^\.travis\.yml$
