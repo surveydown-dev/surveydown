@@ -19,8 +19,8 @@
 #'
 #' @section When the survey is rebuilt:
 #' The survey is rendered once, and the app then runs from the `_survey`
-#' folder. It is rendered again when the contents of any file in the project
-#' folder change. Hidden files, `app.R`, response data (`preview_data.csv`,
+#' folder. On your own computer, it is rendered again when the contents of any
+#' file in the project folder change. Hidden files, `app.R`, response data (`preview_data.csv`,
 #' `local_data.csv` and SQLite databases), log files, and folders such as
 #' `renv` and `rsconnect` don't count. To leave out more files, list them in a
 #' file named `.surveyignore` in the project folder, one per line:
@@ -37,6 +37,19 @@
 #' slash matches in every folder; one with a slash inside it is a path from the
 #' project folder. Use this for files that your app writes while it runs, or
 #' the survey is rebuilt each time they change.
+#'
+#' @section On a server:
+#' A deployed survey is never rendered on the server, so Quarto isn't needed
+#' there. Run the survey on your own computer after your last edit, then deploy
+#' the `_survey` folder with the other files. The app stops with an error if
+#' that folder is missing or incomplete, or if `survey.qmd` was edited after the
+#' last build. If other files differ, or the server has another version of
+#' surveydown, the app runs from the existing build and says so in the log.
+#'
+#' R counts as running on your own computer when it is interactive, was started
+#' from a terminal, or runs inside RStudio or Positron. Anything else counts as
+#' a server, including scripts run by a scheduler, a CI service, or an AI agent.
+#' Build the survey there with [sd_build()].
 #'
 #' @examples
 #' if (interactive()) {
@@ -58,7 +71,8 @@
 #'   # This creates survey.qmd and app.R - launch the survey using app.R
 #' }
 #'
-#' @seealso `sd_server()` for creating the server-side logic of the survey
+#' @seealso `sd_server()` for creating the server-side logic of the survey, and
+#' `sd_build()` for rendering a survey without running it
 #'
 #' @export
 sd_ui <- function() {
@@ -68,22 +82,28 @@ sd_ui <- function() {
   # Get paths to files and create '_survey' folder if necessary
   paths <- get_paths()
 
-  # Quarto is a build-time tool: it is only called in build_survey(). When
-  # the build in '_survey/' is current, or Quarto isn't installed (e.g., a
-  # deployed app on a server), the app runs entirely from that folder.
-  problem <- find_build_problem(paths)
+  # Surveys are built where they are written, never on a server: there the app
+  # runs from the build in '_survey/', or stops if that build can't be used
+  local <- is_local_session()
+  problem <- find_build_problem(paths, local)
   if (!is.null(problem)) {
-    if (quarto_available()) {
-      message(problem)
+    if (local && quarto_available()) {
+      message(problem$reason)
       build_survey(paths)
-    } else if (survey_cache_complete(paths)) {
+    } else if (problem$can_run) {
       message(
-        problem,
-        "\nQuarto wasn't found, so the existing build is used as it is. To ",
-        "update it, run the survey where Quarto is installed and redeploy."
+        problem$reason,
+        "\nThe survey runs from the existing build. ",
+        if (local) {
+          "To update it, install Quarto and run the survey again."
+        } else {
+          "To update it, run the survey on your own computer and redeploy."
+        }
       )
+    } else if (local) {
+      stop_no_quarto(problem$reason)
     } else {
-      stop_no_quarto()
+      stop_not_built(problem$reason)
     }
   }
 
@@ -600,18 +620,80 @@ is_ignored_file <- function(files, patterns = ignore_patterns()) {
   )
 }
 
+#' Build a survey without running it
+#'
+#' Renders `survey.qmd` and saves the result in the `_survey` folder, which the
+#' app runs from. You don't need this function when you run your survey on your
+#' own computer, since [sd_ui()] builds it whenever it has changed. Use it in
+#' scripts that deploy or test a survey, where `sd_ui()` runs as it does on a
+#' server and never renders (see [sd_ui()] for when that is).
+#'
+#' Run it from the folder that holds `survey.qmd` and `app.R`. It always
+#' renders, even if nothing changed. Quarto must be installed.
+#'
+#' @return Called for its side effect; returns `NULL` invisibly.
+#'
+#' @examples
+#' if (interactive()) {
+#'   # In the survey's folder, before deploying it from a script:
+#'   surveydown::sd_build()
+#' }
+#'
+#' @seealso [sd_ui()]
+#'
+#' @export
+sd_build <- function() {
+  check_files_missing()
+  # Checked first, since building starts by removing the last build
+  if (!quarto_available()) {
+    stop_no_quarto()
+  }
+  build_survey(get_paths())
+  message("The survey is built. Deploy the '_survey' folder with the other files.")
+  invisible(NULL)
+}
+
+# TRUE if a person seems to be running R at this computer, so a survey may be
+# built: R is interactive, was started from a terminal (as Positron's Run
+# button does) or from an R session in one, or runs inside RStudio or Positron
+# (e.g., as a background job). Hosts start R in none of these ways.
+is_local_session <- function() {
+  interactive() ||
+    isatty(stdin()) ||
+    has_terminal() ||
+    Sys.getenv("RSTUDIO") == "1" ||
+    Sys.getenv("POSITRON") == "1"
+}
+
+# TRUE if the process belongs to a terminal, even one its input doesn't come
+# from. Never on Windows, which has no /dev/tty. `raw` is needed: file() would
+# otherwise look for compressed content, and fail or wait for input.
+has_terminal <- function() {
+  tryCatch(
+    {
+      con <- file("/dev/tty", "r", raw = TRUE)
+      close(con)
+      TRUE
+    },
+    error = function(e) FALSE,
+    warning = function(w) FALSE
+  )
+}
+
 # Build the survey: read survey.qmd's YAML, render it, and save everything
 # the app runs from in '_survey/'. This is the only place Quarto is called.
 build_survey <- function(paths) {
-  message("Changes detected...rendering survey files...")
+  message("Building the survey...rendering survey files...")
 
   # Taken before rendering, so an edit made to survey.qmd while it renders is
   # still seen as a change at the next start
   qmd_hash <- hash_file(paths$qmd)
 
-  # Drop the records of the last build first, so a build that fails halfway
-  # is not taken for a finished one, and the pages are parsed again
+  # Drop the last build first, so a build that fails halfway is not taken for
+  # a finished one, and the pages are parsed again
   unlink(c(
+    paths$target_html,
+    paths$target_head,
     paths$target_build,
     paths$target_parsed,
     paths$target_pages,
@@ -652,35 +734,51 @@ survey_cache_complete <- function(paths) {
   all(fs::file_exists(targets)) && !is.null(read_cached_theme_settings(paths))
 }
 
-# Decide whether survey.qmd must be (re)built: returns why, or NULL if the
-# build in '_survey/' is current. Compares a fingerprint of the survey's
-# source files (content hashes, not timestamps) with the one saved in
+# Find out whether the build in '_survey/' is current. Returns NULL if it is;
+# otherwise a list with the `reason` it isn't and `can_run`, whether a server
+# may run the survey from it all the same. Compares a fingerprint of the
+# survey's source files (content hashes, not timestamps) with the one saved in
 # '_survey/build.yml' at the last build. A deployed copy of a survey has the
 # same file contents as the machine it was built on, however the host
 # handles file timestamps.
-find_build_problem <- function(paths) {
-  if (!survey_cache_complete(paths) || !fs::dir_exists(paths$target_fonts)) {
-    return("No complete build of this survey was found in '_survey/'.")
+find_build_problem <- function(paths, local = is_local_session()) {
+  problem <- function(can_run, ...) {
+    list(reason = paste0(...), can_run = can_run)
   }
 
-  installed <- as.character(utils::packageVersion("surveydown"))
-  built <- read_fingerprint(paths$target_build)
-  if (is.null(built)) {
-    return(paste0(
-      "The build in '_survey/' was made with a surveydown version older ",
-      "than 1.6.0, or did not finish. surveydown ", installed,
-      " is installed, so the survey needs to be rebuilt."
+  if (!survey_cache_complete(paths)) {
+    return(problem(
+      FALSE,
+      "No complete build of this survey was found in '_survey/'."
+    ))
+  }
+  if (!fs::dir_exists(paths$target_fonts)) {
+    return(problem(
+      TRUE,
+      "The build in '_survey/' has no 'fonts' folder, so fonts and some ",
+      "icons are missing."
     ))
   }
 
-  current <- survey_fingerprint(paths)
+  built <- read_fingerprint(paths$target_build)
+  if (is.null(built)) {
+    return(problem(
+      TRUE,
+      "The build in '_survey/' was made with a surveydown version older ",
+      "than 1.6.0."
+    ))
+  }
 
-  # The survey's files changed
-  changed <- find_changed_files(built$files, current$files, paths)
+  # The survey's files changed. Only the running app could have changed them
+  # on a server, and it has no reason to write to survey.qmd: if that differs,
+  # it was edited but not built before it was deployed.
+  current <- survey_fingerprint(paths)
+  changed <- find_changed_files(built$files, current$files, paths, local)
   if (length(changed) > 0) {
     shown <- utils::head(changed, 10)
     more <- length(changed) - length(shown)
-    return(paste0(
+    return(problem(
+      !(paths$qmd %in% changed),
       "Changed since the last build: ",
       paste(shown, collapse = ", "),
       if (more > 0) paste0(" and ", more, " more"),
@@ -688,42 +786,30 @@ find_build_problem <- function(paths) {
     ))
   }
 
-  # A different surveydown version: its JS/CSS are embedded in the build,
-  # so rebuild while developing. A hosted app (non-interactive) keeps
-  # serving its build rather than rebuilding on the server.
+  # A different surveydown version: its JS/CSS are embedded in the build
   if (!identical(built$surveydown, current$surveydown)) {
-    mismatch <- paste0(
+    return(problem(
+      TRUE,
       "The build in '_survey/' was made with surveydown ", built$surveydown,
-      ", but surveydown ", installed, " is installed."
-    )
-    if (interactive()) {
-      return(mismatch)
-    }
-    message(
-      mismatch,
-      " The existing build is used as it is. To update it, run the survey ",
-      "locally and redeploy, or delete the '_survey' folder."
-    )
+      ", but surveydown ", current$surveydown, " is installed."
+    ))
   }
 
   NULL
 }
 
 # Files that differ between the last build and now. A server often lacks files
-# that weren't deployed, or has some of its own, so in a hosted app
-# (non-interactive) a file that was only added or removed doesn't count,
-# unless it is one that the build reads without survey.qmd naming it.
-find_changed_files <- function(built, current, paths, hosted = !interactive()) {
+# that weren't deployed, or has some of its own, so there a file that was only
+# added or removed doesn't count.
+find_changed_files <- function(built, current, paths, local) {
   # Files ignored since the last build no longer count
   built <- built[names(built) == paths$qmd | !is_ignored_file(names(built))]
   both <- intersect(names(built), names(current))
   edited <- both[!mapply(identical, built[both], current[both])]
-  moved <- setdiff(union(names(built), names(current)), both)
-  if (hosted) {
-    config <- "^(_quarto.*|_metadata|_brand|messages)\\.ya?ml$"
-    moved <- moved[grepl(config, basename(moved))]
+  if (!local) {
+    return(edited)
   }
-  c(edited, moved)
+  c(edited, setdiff(union(names(built), names(current)), both))
 }
 
 # What a build depends on: survey.qmd and the project's other files

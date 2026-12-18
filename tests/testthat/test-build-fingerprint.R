@@ -1,5 +1,6 @@
 # Tests for how surveydown decides to rebuild and re-parse a survey: by
-# content fingerprints in '_survey/', never by timestamps
+# content fingerprints in '_survey/', never by timestamps, and never on a
+# server
 
 start_dir <- getwd()
 
@@ -11,7 +12,10 @@ local_survey <- function() {
   setwd(dir)
 
   writeLines(c("---", "title: x", "---", "Hello"), "survey.qmd")
-  writeLines("library(surveydown)", "app.R")
+  writeLines(
+    c("server <- function(input, output, session) {", "  sd_server()", "}"),
+    "app.R"
+  )
   writeLines("a: 1", "_quarto.yml")
   dir.create("data")
   writeLines("yes,no", "data/options.csv")
@@ -23,6 +27,11 @@ local_survey <- function() {
   write_fingerprint(survey_fingerprint(paths), paths$target_build)
   save_test_parse(paths)
   paths
+}
+
+# Why the survey needs a rebuild, or NULL
+build_problem <- function(paths, local = TRUE) {
+  find_build_problem(paths, local)$reason
 }
 
 save_test_parse <- function(paths) {
@@ -37,14 +46,14 @@ set_version <- function(path, version) {
 
 test_that("a finished build is current, whatever the timestamps say", {
   paths <- local_survey()
-  expect_null(find_build_problem(paths))
+  expect_null(build_problem(paths))
   expect_false(survey_files_need_updating(paths))
 
   Sys.setFileTime("_survey/pages.rds", "2001-01-01")
   Sys.setFileTime("_survey/survey.html", "2001-01-01")
   Sys.setFileTime("survey.qmd", "2030-01-01")
   Sys.setFileTime("app.R", "2030-01-01")
-  expect_null(find_build_problem(paths))
+  expect_null(build_problem(paths))
   expect_false(survey_files_need_updating(paths))
 })
 
@@ -52,7 +61,7 @@ test_that("an edit to any project file needs a rebuild", {
   for (file in c("survey.qmd", "_quarto.yml", "data/options.csv")) {
     paths <- local_survey()
     write("edited", file, append = TRUE)
-    expect_match(find_build_problem(paths), file, fixed = TRUE)
+    expect_match(build_problem(paths), file, fixed = TRUE)
   }
 })
 
@@ -65,20 +74,19 @@ test_that("added and removed files count, except on a server", {
   current <- survey_fingerprint(paths)$files
 
   expect_setequal(
-    find_changed_files(built, current, paths, hosted = FALSE),
+    find_changed_files(built, current, paths, local = TRUE),
     c("data/new.csv", "data/options.csv", "messages.yml")
   )
-  expect_equal(
-    find_changed_files(built, current, paths, hosted = TRUE),
-    "messages.yml"
-  )
+  expect_length(find_changed_files(built, current, paths, local = FALSE), 0)
 })
 
 test_that("a missing build file needs a rebuild", {
   for (file in c("survey.html", "head.rds", "settings.yml", "fonts")) {
     paths <- local_survey()
     unlink(file.path("_survey", file), recursive = TRUE)
-    expect_match(find_build_problem(paths), "No complete build", info = file)
+    problem <- find_build_problem(paths, local = TRUE)
+    expect_false(is.null(problem), info = file)
+    expect_equal(problem$can_run, file == "fonts", info = file)
   }
 })
 
@@ -123,12 +131,12 @@ test_that(".surveyignore leaves out files, folders and paths", {
   # Files ignored after the build don't count as changes
   write("edited", "data/b.xlsx", append = TRUE)
   write("edited", "drafts/c.csv", append = TRUE)
-  expect_null(find_build_problem(paths))
+  expect_null(build_problem(paths))
 
   # survey.qmd can't be ignored
   writeLines("*", ".surveyignore")
   write("edited", "survey.qmd", append = TRUE)
-  expect_match(find_build_problem(paths), "survey.qmd", fixed = TRUE)
+  expect_match(build_problem(paths), "survey.qmd", fixed = TRUE)
 })
 
 test_that("unusual file names survive being saved", {
@@ -156,16 +164,112 @@ test_that("fingerprints don't depend on file order or line endings", {
   expect_identical(fingerprint_files("lf.yml"), unix)
 })
 
-test_that("a build from an older surveydown is reported", {
+test_that("a build from another surveydown version is reported", {
   paths <- local_survey()
   unlink(paths$target_build)
-  expect_match(find_build_problem(paths), "older than 1.6.0", fixed = TRUE)
+  expect_match(build_problem(paths), "older than 1.6.0", fixed = TRUE)
 
-  skip_if(interactive())
   paths <- local_survey()
   set_version(paths$target_build, "0.0.1")
-  expect_message(problem <- find_build_problem(paths), "surveydown 0.0.1")
-  expect_null(problem) # a hosted app keeps its build
+  expect_match(build_problem(paths), "surveydown 0.0.1", fixed = TRUE)
+})
+
+# What sd_ui() does with a build that isn't current. Returns "built" if it
+# built the survey, "ran" if it used the existing build, or the error.
+run_outdated <- function(change, local, quarto) {
+  paths <- local_survey()
+  change(paths)
+  result <- "ran"
+  local_mocked_bindings(
+    is_local_session = function() local,
+    quarto_available = function() quarto,
+    build_survey = function(paths) {
+      result <<- "built"
+      writeLines("theme-settings:\n  barposition: top", paths$target_settings)
+      saveRDS("", paths$target_head)
+    }
+  )
+  tryCatch(
+    {
+      suppressMessages(sd_ui())
+      result
+    },
+    error = function(e) gsub("\\s+", " ", conditionMessage(e))
+  )
+}
+
+blocking <- list(
+  "no build" = function(paths) {
+    unlink("_survey", recursive = TRUE)
+    dir.create("_survey")
+  },
+  "no settings" = function(paths) unlink(paths$target_settings),
+  "survey.qmd edited" = function(paths) write("x", paths$qmd, append = TRUE)
+)
+harmless <- list(
+  "app wrote to a file" = function(paths) write("x", "data/options.csv", append = TRUE),
+  "older build" = function(paths) unlink(paths$target_build),
+  "other version" = function(paths) set_version(paths$target_build, "0.0.1"),
+  "no fonts" = function(paths) unlink(paths$target_fonts, recursive = TRUE)
+)
+
+test_that("a server never builds, whether or not it has Quarto", {
+  for (quarto in c(TRUE, FALSE)) {
+    for (case in names(blocking)) {
+      result <- run_outdated(blocking[[case]], local = FALSE, quarto)
+      expect_match(result, "has to be built before it is deployed", info = case)
+      expect_match(result, ".gitignore", fixed = TRUE, info = case)
+      expect_match(result, "sd_build()", fixed = TRUE, info = case)
+    }
+    for (case in names(harmless)) {
+      result <- run_outdated(harmless[[case]], local = FALSE, quarto)
+      expect_equal(result, "ran", info = case)
+    }
+  }
+})
+
+test_that("the author's computer builds, if it has Quarto", {
+  for (case in names(blocking)) {
+    expect_equal(run_outdated(blocking[[case]], TRUE, TRUE), "built", info = case)
+    expect_match(
+      run_outdated(blocking[[case]], TRUE, FALSE),
+      "Quarto is needed",
+      info = case
+    )
+  }
+  for (case in names(harmless)) {
+    expect_equal(run_outdated(harmless[[case]], TRUE, TRUE), "built", info = case)
+    expect_equal(run_outdated(harmless[[case]], TRUE, FALSE), "ran", info = case)
+  }
+})
+
+test_that("RStudio and Positron count as the author's computer", {
+  skip_if(interactive() || isatty(stdin()) || has_terminal())
+  old <- Sys.getenv(c("RSTUDIO", "POSITRON"), names = TRUE)
+  on.exit(do.call(Sys.setenv, as.list(old)))
+  Sys.unsetenv(c("RSTUDIO", "POSITRON"))
+  expect_false(is_local_session())
+  Sys.setenv(RSTUDIO = "1")
+  expect_true(is_local_session())
+  Sys.unsetenv("RSTUDIO")
+  Sys.setenv(POSITRON = "1")
+  expect_true(is_local_session())
+})
+
+test_that("sd_build() always builds, and keeps the last build without Quarto", {
+  paths <- local_survey()
+  built <- 0
+  local_mocked_bindings(
+    is_local_session = function() FALSE,
+    quarto_available = function() TRUE,
+    build_survey = function(paths) built <<- built + 1
+  )
+  suppressMessages(sd_build())
+  expect_equal(built, 1)
+
+  local_mocked_bindings(quarto_available = function() FALSE)
+  expect_error(sd_build(), "Quarto is needed", fixed = TRUE)
+  expect_null(find_build_problem(paths, local = TRUE))
 })
 
 test_that("a changed app.R, build or settings needs a new parse only", {
@@ -173,7 +277,7 @@ test_that("a changed app.R, build or settings needs a new parse only", {
     paths <- local_survey()
     write("# edited", file, append = TRUE)
     expect_true(survey_files_need_updating(paths), info = file)
-    expect_null(find_build_problem(paths), info = file)
+    expect_null(build_problem(paths), info = file)
     save_test_parse(paths)
     expect_false(survey_files_need_updating(paths), info = file)
   }
@@ -207,7 +311,7 @@ test_that("a build calls quarto inspect once and keeps mid-render edits", {
   expect_false(file.exists(paths$target_pages)) # parsed again next session
   # Only the edit to survey.qmd counts, not the file the render wrote
   expect_equal(
-    find_build_problem(paths),
+    build_problem(paths),
     "Changed since the last build: survey.qmd."
   )
 })
@@ -218,7 +322,7 @@ test_that("a build that fails is not taken for a finished one", {
     quarto_inspect = function(...) stop("bad YAML")
   )
   expect_error(suppressMessages(build_survey(paths)), "bad YAML")
-  expect_false(is.null(find_build_problem(paths)))
+  expect_false(find_build_problem(paths, local = TRUE)$can_run)
 })
 
 test_that("settings.yml stays readable when text holds apostrophes", {
@@ -238,10 +342,9 @@ test_that("settings.yml stays readable when text holds apostrophes", {
   }
 })
 
-test_that("without Quarto or a build, the error says how to get one", {
+test_that("without Quarto, the error says how to get it", {
   local_mocked_bindings(find_quarto = function() "")
   expect_error(run_quarto("inspect"), "Quarto is needed", fixed = TRUE)
-  expect_error(stop_no_quarto(), ".gitignore", fixed = TRUE)
 })
 
 setwd(start_dir)

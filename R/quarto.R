@@ -2,8 +2,8 @@
 #
 # surveydown only needs Quarto at *build* time, in build_survey(): to read
 # survey.qmd's YAML (`quarto inspect`) and to render it to HTML
-# (`quarto render`). Both results
-# are cached in '_survey/', and a deployed app runs entirely from that cache.
+# (`quarto render`). Both results are saved in '_survey/', and a deployed app
+# runs entirely from that folder: a server never builds (see sd_ui()).
 # Calling the CLI directly (instead of through the 'quarto' R package) keeps
 # Quarto out of the package's Imports, so installing surveydown on a server
 # never pulls Quarto in.
@@ -68,16 +68,31 @@ quarto_available <- function() {
   nzchar(find_quarto())
 }
 
-stop_no_quarto <- function() {
+# Stop because the survey has to be built, but Quarto isn't installed
+stop_no_quarto <- function(reason = NULL) {
   cli::cli_abort(c(
     "Quarto is needed to build this survey, but it couldn't be found.",
+    if (!is.null(reason)) c("x" = "{reason}"),
     "i" = "Install it from {.url https://quarto.org/docs/get-started/}, or set
            the {.envvar QUARTO_PATH} environment variable to its location.",
-    "i" = "Quarto is only needed where the survey is built. A deployed app
-           runs from the '_survey' folder, so build the survey locally
-           (run app.R once) and deploy that folder with the other files.",
+    "i" = "If this is a server, Quarto isn't needed here. Build the survey on
+           your own computer (run app.R once), then deploy the '_survey' folder
+           with the other files."
+  ))
+}
+
+# Stop because a server has no build it can run the survey from
+stop_not_built <- function(reason) {
+  cli::cli_abort(c(
+    "This survey has to be built before it is deployed.",
+    "x" = "{reason}",
+    "i" = "Surveys aren't built on a server. Run the survey on your own
+           computer (run app.R once), then deploy the '_survey' folder with the
+           other files.",
     "i" = "If you deploy from a git repository, check that '_survey' isn't
-           listed in {.file .gitignore}."
+           listed in {.file .gitignore}.",
+    "i" = "If this isn't a server but a script, a CI service or an AI agent,
+           call {.code surveydown::sd_build()} first."
   ))
 }
 

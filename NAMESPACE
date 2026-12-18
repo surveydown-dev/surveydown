@@ -2,6 +2,7 @@
 
 export(sd_add_page)
 export(sd_add_question)
+export(sd_build)
 export(sd_close)
 export(sd_completion_code)
 export(sd_copy_value)

@@ -46,6 +46,9 @@ launch_app <- function(app_dir, port, clean = TRUE) {
   }
 
   cat("Launching app from", app_dir, "...\n")
+  # A clean launch runs as from Positron's Run button, so that the app builds
+  # the survey. Otherwise it runs as on a server, where surveys aren't built.
+  Sys.setenv(POSITRON = if (clean) "1" else "")
   system(sprintf(
     "Rscript -e 'shiny::runApp(\"%s\", port = %d)' > /tmp/sd_browser_test_app.log 2>&1 &",
     normalizePath(app_dir), port

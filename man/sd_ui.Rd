@@ -28,8 +28,8 @@ used. If \code{barposition} is not specified, it defaults to 'top'.
 \section{When the survey is rebuilt}{
 
 The survey is rendered once, and the app then runs from the \verb{_survey}
-folder. It is rendered again when the contents of any file in the project
-folder change. Hidden files, \code{app.R}, response data (\code{preview_data.csv},
+folder. On your own computer, it is rendered again when the contents of any
+file in the project folder change. Hidden files, \code{app.R}, response data (\code{preview_data.csv},
 \code{local_data.csv} and SQLite databases), log files, and folders such as
 \code{renv} and \code{rsconnect} don't count. To leave out more files, list them in a
 file named \code{.surveyignore} in the project folder, one per line:
@@ -46,6 +46,21 @@ data/raw_*.csv
 slash matches in every folder; one with a slash inside it is a path from the
 project folder. Use this for files that your app writes while it runs, or
 the survey is rebuilt each time they change.
+}
+
+\section{On a server}{
+
+A deployed survey is never rendered on the server, so Quarto isn't needed
+there. Run the survey on your own computer after your last edit, then deploy
+the \verb{_survey} folder with the other files. The app stops with an error if
+that folder is missing or incomplete, or if \code{survey.qmd} was edited after the
+last build. If other files differ, or the server has another version of
+surveydown, the app runs from the existing build and says so in the log.
+
+R counts as running on your own computer when it is interactive, was started
+from a terminal, or runs inside RStudio or Positron. Anything else counts as
+a server, including scripts run by a scheduler, a CI service, or an AI agent.
+Build the survey there with \code{\link[=sd_build]{sd_build()}}.
 }
 
 \examples{
@@ -70,5 +85,6 @@ if (interactive()) {
 
 }
 \seealso{
-\code{sd_server()} for creating the server-side logic of the survey
+\code{sd_server()} for creating the server-side logic of the survey, and
+\code{sd_build()} for rendering a survey without running it
 }

@@ -77,7 +77,7 @@ Tests are located in `tests/testthat/` and use the `testthat` framework. Current
 - `test-reserved-ids.R`: Validation of reserved IDs and ID checking logic
 - `test-all-data.R`: Testing for the `all_data` reactive values list functionality
 - `test-db-modes.R`: `sd_db_connect()` signature, deprecated `ignore` argument, and `get_session_data()` CSV routing
-- `test-build-fingerprint.R`: When a survey is rebuilt or parsed again, and that a build calls `quarto inspect` once
+- `test-build-fingerprint.R`: When a survey is rebuilt or parsed again, that a build calls `quarto inspect` once, and that a server never builds
 - `test-blank-value.R`: `is_blank_value()`, the check for an empty stored answer, with answers that are not strings (a `date` question stores a `Date`)
 
 **Manual Testing:**
@@ -86,7 +86,7 @@ Survey functionality is typically tested manually using the `test_survey/` direc
 
 1. Make changes to package source files in `R/`
 2. Run `devtools::load_all()` to reload the package
-3. Navigate to `test_survey/` and run the survey app
+3. Navigate to `test_survey/` and run the survey app. Without a terminal (an agent or CI), `sd_ui()` never renders, so call `sd_build()` first and after every edit
 4. Verify changes work as expected
 
 ## Architecture
@@ -145,7 +145,7 @@ When a survey runs, the package creates a `_survey/` folder that caches parsed s
 - `parsed.yml`: Fingerprint of the last parse: the version and a hash of `app.R`, `build.yml` and `settings.yml`
 
 This caching system prevents re-rendering on every app reload. Both checks compare fingerprints, never timestamps:
-- `find_build_problem()` in `R/ui.R` decides whether to rebuild. `build_survey()` is the only place Quarto is called (one `quarto inspect`, one `quarto render`). A deployed app needs no Quarto.
+- `find_build_problem()` in `R/ui.R` decides whether to rebuild. `build_survey()` is the only place Quarto is called (one `quarto inspect`, one `quarto render`). `sd_ui()` builds only where `is_local_session()` is `TRUE`. A server never builds: it stops if the build is missing or `survey.qmd` changed, and otherwise runs from the build it has. `sd_build()` builds anywhere.
 - `survey_files_need_updating()` in `R/config.R` decides whether to parse `survey.html` again, which doesn't need Quarto.
 
 Reinstalling the same package version does not trigger a rebuild, so delete `_survey/` after changing the package's CSS or JS.
