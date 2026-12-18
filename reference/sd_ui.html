@@ -11,7 +11,7 @@ It retrieves theme and progress bar settings from the survey.qmd file."><meta pr
 
     <a class="navbar-brand me-2" href="../index.html">surveydown</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.5.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.6.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -59,8 +59,48 @@ It retrieves theme and progress bar settings from the survey.qmd file.</p>
 used. If <code>barposition</code> is not specified, it defaults to 'top'.</p>
     </div>
     <div class="section level2">
+    <h2 id="when-the-survey-is-rebuilt">When the survey is rebuilt<a class="anchor" aria-label="anchor" href="#when-the-survey-is-rebuilt"></a></h2>
+
+
+<p>The survey is rendered once, and the app then runs from the <code>_survey</code>
+folder. On your own computer, it is rendered again when the contents of any
+file in the project folder change. Hidden files, <code>app.R</code>, response data (<code>preview_data.csv</code>,
+<code>local_data.csv</code> and SQLite databases), log files, and folders such as
+<code>renv</code> and <code>rsconnect</code> don't count. To leave out more files, list them in a
+file named <code>.surveyignore</code> in the project folder, one per line:</p>
+<div class="sourceCode"><pre><code>
+# Lines starting with # are comments
+notes.docx
+*.xlsx
+drafts/
+data/raw_*.csv
+</code></pre></div>
+
+<p><code>*</code> stands for any characters in a name and <code>?</code> for one. A name without a
+slash matches in every folder; one with a slash inside it is a path from the
+project folder. Use this for files that your app writes while it runs, or
+the survey is rebuilt each time they change.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="on-a-server">On a server<a class="anchor" aria-label="anchor" href="#on-a-server"></a></h2>
+
+
+<p>A deployed survey is never rendered on the server, so Quarto isn't needed
+there. Run the survey on your own computer after your last edit, then deploy
+the <code>_survey</code> folder with the other files. If that folder is missing or
+incomplete, or if <code>survey.qmd</code> was edited after the last build, the survey
+doesn't start: its page, and the app's log, say why and how to fix it. If
+other files differ, or the server has another version of
+surveydown, the app runs from the existing build and says so in the log.</p>
+<p>R counts as running on your own computer when it is interactive, was started
+from a terminal, or runs inside RStudio or Positron. Anything else counts as
+a server, including scripts run by a scheduler, a CI service, or an AI agent.
+Build the survey there with <code><a href="sd_build.html">sd_build()</a></code>.</p>
+    </div>
+    <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
-    <div class="dont-index"><p><code><a href="sd_server.html">sd_server()</a></code> for creating the server-side logic of the survey</p></div>
+    <div class="dont-index"><p><code><a href="sd_server.html">sd_server()</a></code> for creating the server-side logic of the survey, and
+<code><a href="sd_build.html">sd_build()</a></code> for rendering a survey without running it</p></div>
     </div>
 
     <div class="section level2">

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="index.html">surveydown</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.5.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.6.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -96,13 +96,13 @@
 <span></span>
 <span><span class="co"># Run a specific test file</span></span>
 <span><span class="fu">testthat</span><span class="fu">::</span><span class="fu"><a href="https://testthat.r-lib.org/reference/test_file.html" class="external-link">test_file</a></span><span class="op">(</span><span class="st">"tests/testthat/test-reserved-ids.R"</span><span class="op">)</span></span></code></pre></div>
-<p>Tests are located in <code>tests/testthat/</code> and use the <code>testthat</code> framework. Current test coverage includes: - <code>test-reserved-ids.R</code>: Validation of reserved IDs and ID checking logic - <code>test-all-data.R</code>: Testing for the <code>all_data</code> reactive values list functionality - <code>test-db-modes.R</code>: <code><a href="reference/sd_db_connect.html">sd_db_connect()</a></code> signature, deprecated <code>ignore</code> argument, and <code>get_session_data()</code> CSV routing - <code>test-blank-value.R</code>: <code>is_blank_value()</code>, the check for an empty stored answer, with answers that are not strings (a <code>date</code> question stores a <code>Date</code>)</p>
+<p>Tests are located in <code>tests/testthat/</code> and use the <code>testthat</code> framework. Current test coverage includes: - <code>test-reserved-ids.R</code>: Validation of reserved IDs and ID checking logic - <code>test-all-data.R</code>: Testing for the <code>all_data</code> reactive values list functionality - <code>test-db-modes.R</code>: <code><a href="reference/sd_db_connect.html">sd_db_connect()</a></code> signature, deprecated <code>ignore</code> argument, and <code>get_session_data()</code> CSV routing - <code>test-build-fingerprint.R</code>: When a survey is rebuilt or parsed again, that a build calls <code>quarto inspect</code> once, and that a server never builds - <code>test-blank-value.R</code>: <code>is_blank_value()</code>, the check for an empty stored answer, with answers that are not strings (a <code>date</code> question stores a <code>Date</code>)</p>
 <p><strong>Manual Testing:</strong></p>
 <p>Survey functionality is typically tested manually using the <code>test_survey/</code> directory, which contains a full survey example with <code>app.R</code> and <code>survey.qmd</code> files. To test changes:</p>
 <ol style="list-style-type: decimal"><li>Make changes to package source files in <code>R/</code>
 </li>
 <li>Run <code>devtools::load_all()</code> to reload the package</li>
-<li>Navigate to <code>test_survey/</code> and run the survey app</li>
+<li>Navigate to <code>test_survey/</code> and run the survey app. Without a terminal (an agent or CI), <code><a href="reference/sd_ui.html">sd_ui()</a></code> never renders, so call <code><a href="reference/sd_build.html">sd_build()</a></code> first and after every edit</li>
 <li>Verify changes work as expected</li>
 </ol></div>
 </div>
@@ -173,7 +173,12 @@
 <code>questions.yml</code>: Question metadata and structure</li>
 <li>
 <code>settings.yml</code>: Complete configuration (theme-settings, survey-settings, system-messages)</li>
-</ul><p>This caching system prevents re-rendering on every app reload. Changes to <code>survey.qmd</code> or <code>app.R</code> trigger re-parsing.</p>
+<li>
+<code>build.yml</code>: Fingerprint of the last build: the surveydown version and a hash of every file in the project, except hidden files, <code>NON_SURVEY_FILES</code> (in <code>R/ui.R</code>) and what the user’s <code>.surveyignore</code> lists. Add any file that a running survey writes to <code>NON_SURVEY_FILES</code>, or it triggers rebuilds</li>
+<li>
+<code>parsed.yml</code>: Fingerprint of the last parse: the version and a hash of <code>build.yml</code> and <code>settings.yml</code>. Every build parses (<code>parse_survey()</code> in <code>R/config.R</code>), so a deployed survey starts without parsing. The parse doesn’t depend on <code>app.R</code>: the questions <code><a href="reference/sd_show_if.html">sd_show_if()</a></code> names are hidden at each session start (<code>hide_show_if_targets()</code>)</li>
+</ul><p>This caching system prevents re-rendering on every app reload. Both checks compare fingerprints, never timestamps: - <code>find_build_problem()</code> in <code>R/ui.R</code> decides whether to rebuild. <code>build_survey()</code> is the only place Quarto is called (one <code>quarto inspect</code>, one <code>quarto render</code>). <code><a href="reference/sd_ui.html">sd_ui()</a></code> builds only where <code>is_local_session()</code> is <code>TRUE</code>. A server never builds: if the build is missing or <code>survey.qmd</code> changed, <code><a href="reference/sd_ui.html">sd_ui()</a></code> returns a page that says why (<code>not_built_page()</code> in <code>R/quarto.R</code>) and <code><a href="reference/sd_server.html">sd_server()</a></code> does nothing, and otherwise runs from the build it has. <code><a href="reference/sd_build.html">sd_build()</a></code> builds anywhere. - <code>survey_files_need_updating()</code> in <code>R/config.R</code> decides whether to parse <code>survey.html</code> again, which doesn’t need Quarto.</p>
+<p>Reinstalling the same package version does not trigger a rebuild, so delete <code>_survey/</code> after changing the package’s CSS or JS.</p>
 <p>The <code>settings.yml</code> structure has 3 sections: - <code>theme-settings</code>: Visual configuration (barcolor, etc.) - <code>survey-settings</code>: Behavior (<code>required</code>, <code>all-required</code>, <code>shuffled</code>, <code>all-shuffled</code>, <code>start-page</code>, <code>rate-survey</code>, <code>show-previous</code>, etc.) - <code>system-messages</code>: Multi-language UI text</p>
 </div>
 <div class="section level3">
@@ -398,7 +403,7 @@
 </ul></li>
 <li><p><strong>Testing locally</strong>: Set <code>mode: preview</code> under <code>survey-settings</code> in <code>survey.qmd</code> to test without a database connection. Responses save to <code>preview_data.csv</code>. The deprecated <code>ignore = TRUE</code> argument in <code><a href="reference/sd_db_connect.html">sd_db_connect()</a></code> still works but emits a warning.</p></li>
 <li><p><strong>Multi-language support</strong>: System messages support English, German, Spanish, French, Italian, and Simplified Chinese via the <code>system_language</code> parameter.</p></li>
-<li><p><strong>Resource paths</strong>: The <code>.onAttach()</code> function in <code>R/util.R</code> registers resource paths for <code>_survey</code>, <code>images</code>, <code>css</code>, <code>js</code>, and <code>www</code> folders using <code><a href="https://rdrr.io/pkg/shiny/man/resourcePaths.html" class="external-link">shiny::addResourcePath()</a></code>.</p></li>
+<li><p><strong>Resource paths</strong>: The <code>.onAttach()</code> function in <code>R/util.R</code> registers resource paths for the <code>images</code>, <code>css</code>, <code>js</code>, and <code>www</code> folders using <code><a href="https://rdrr.io/pkg/shiny/man/resourcePaths.html" class="external-link">shiny::addResourcePath()</a></code>. Never register <code>_survey</code>: anyone could then download its files. Only <code>_survey/fonts</code> is served.</p></li>
 </ul></div>
 <div class="section level2">
 <h2 id="documentation-1">Documentation<a class="anchor" aria-label="anchor" href="#documentation-1"></a></h2>

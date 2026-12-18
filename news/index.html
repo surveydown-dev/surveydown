@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">surveydown</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.5.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.6.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -30,6 +30,23 @@
       <small>Source: <a href="https://github.com/surveydown-dev/surveydown/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="1.6.0" id="surveydown-160">surveydown 1.6.0<a class="anchor" aria-label="anchor" href="#surveydown-160"></a></h2>
+<ul><li>Quarto is no longer an R package dependency. surveydown now calls the Quarto command-line tool directly (<code>quarto inspect</code> and <code>quarto render</code>), so Quarto is only needed on the machine that builds the survey. Quarto is found on the <code>PATH</code>, through the <code>QUARTO_PATH</code> environment variable, or in the copy bundled with RStudio or Positron.</li>
+<li>
+<strong>Surveys are never rendered on a server</strong>, even if it has Quarto. Run your survey on your own computer after your last edit, then deploy the <code>_survey/</code> folder with the other files. If that folder is missing or incomplete, or <code>survey.qmd</code> was edited after the last build, the survey doesn’t start, and its page and the app’s log say why and what to do. In any other case, such as a data file that the app writes to or another surveydown version, the app keeps running from the existing build and says so in the log. R counts as running on your own computer when it is interactive, was started from a terminal, or runs inside RStudio or Positron.</li>
+<li>Each build now also parses the survey’s pages and questions, so a deployed survey starts without parsing them. Editing <code>app.R</code> no longer makes the survey parse again.</li>
+<li>New function: <code><a href="../reference/sd_build.html">sd_build()</a></code> renders a survey without running it. Use it in scripts, CI services and AI agents that deploy or test a survey, since <code><a href="../reference/sd_ui.html">sd_ui()</a></code> treats those as a server.</li>
+<li>Whether a survey needs rebuilding is now decided by content, not file timestamps. Each build saves a fingerprint in <code>_survey/build.yml</code>: the surveydown version and a hash of every file in the project folder. When any of them changes, including data files, sourced scripts and images, the survey is rebuilt, and the console says which files changed. Hidden files, <code>app.R</code>, response data, log files, and folders such as <code>renv</code> and <code>rsconnect</code> don’t count. The hashes ignore line endings. The parsed pages and questions are tracked the same way in <code>_survey/parsed.yml</code>.</li>
+<li>New feature: A <code>.surveyignore</code> file in the project folder lists files and folders whose changes should not trigger a rebuild, one per line (e.g., <code>notes.docx</code>, <code>*.xlsx</code>, <code>drafts/</code>). Use it for files that your app writes while it runs. See <code><a href="../reference/sd_ui.html">?sd_ui</a></code>.</li>
+<li>
+<strong>Updating from an older version:</strong> surveys built before 1.6.0 have no fingerprint, so each one is rebuilt the first time you run it with 1.6.0, with a message saying so. A survey is also rebuilt after any later change of the surveydown version. A server keeps running the build it has. If you deploy without the <code>_survey/</code> folder and let the server render the survey, you now have to include that folder.</li>
+<li>Quarto is now called in one build step only: one <code>quarto inspect</code> and one <code>quarto render</code> per build. Everything else reads from <code>_survey/</code>.</li>
+<li>Bug fix: A survey now runs when its <code>_survey/</code> folder is read-only. Previously, if the pages had to be parsed again on the server, respondents saw no questions.</li>
+<li>Bug fix: Edits made to <code>survey.qmd</code> while it was rendering are no longer missed at the next start.</li>
+<li>Bug fix: A long footer or message with an apostrophe could make <code>_survey/settings.yml</code> unreadable, so the survey ran with default settings.</li>
+<li>Security: The <code>_survey/</code> folder is no longer served by the running app. Its files, such as <code>questions.yml</code> and <code>pages.rds</code>, could be downloaded by anyone who knew their address. Only the fonts in <code>_survey/fonts</code> are served.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="1.5.0" id="surveydown-150">surveydown 1.5.0<a class="anchor" aria-label="anchor" href="#surveydown-150"></a></h2>
 <ul><li>New feature: Responses can be stored in a SQLite database file instead of PostgreSQL, so a survey no longer needs a database server (<a href="https://github.com/surveydown-dev/surveydown/issues/287" class="external-link">#287</a>, <a href="https://github.com/JosiahParry" class="external-link">@JosiahParry</a>; addresses <a href="https://github.com/surveydown-dev/surveydown/issues/252" class="external-link">#252</a> and <a href="https://github.com/surveydown-dev/surveydown/issues/286" class="external-link">#286</a>). Set it up with <code>sd_db_config(url = "sqlite://data/survey.sqlite")</code> (a bare path ending in <code>.sqlite</code> or <code>.sqlite3</code> also works), and <code><a href="../reference/sd_db_connect.html">sd_db_connect()</a></code> opens the file, creating it and its folder if needed. SQLite needs the ‘RSQLite’ package. The database runs in write-ahead logging (WAL) mode with a 10-second busy timeout, so answers from respondents who submit at the same moment take turns instead of failing. When the database file is inside the project folder, <code><a href="../reference/sd_db_config.html">sd_db_config()</a></code> adds it (and the <code>-wal</code> and <code>-shm</code> files SQLite keeps beside it) to <code>.gitignore</code>, so responses don’t end up in git. Keep the file on storage that survives redeploys and that every running copy of the app shares, such as a Docker volume. On hosts that wipe an app’s files on redeploy or restart, use PostgreSQL.</li>

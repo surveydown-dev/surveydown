@@ -60,6 +60,8 @@
 
 - [`sd_create_survey()`](https://pkg.surveydown.org/reference/sd_create_survey.md)
   : Create a new survey template
+- [`sd_build()`](https://pkg.surveydown.org/reference/sd_build.md) :
+  Build a survey without running it
 - [`sd_include_folder()`](https://pkg.surveydown.org/reference/sd_include_folder.md)
   : Include a folder to the 'shiny' resource path
 - [`sd_add_page()`](https://pkg.surveydown.org/reference/sd_add_page.md)
