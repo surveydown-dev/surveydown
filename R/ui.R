@@ -1192,6 +1192,8 @@ sd_question <- function(
   matrix_question_width = NULL,
   ...
 ) {
+  validate_single_id(id, kind = "question ID")
+
   # Handle option/options alias
   if (!is.null(options) && !is.null(option)) {
     warning("Both 'option' and 'options' provided. Using 'option'.")
@@ -1528,6 +1530,8 @@ sd_question_custom <- function(
   value, # Reactive expression that returns the value to store in the data
   height = "400px"
 ) {
+  validate_single_id(id, kind = "question ID")
+
   # Get the current shiny session
   session <- shiny::getDefaultReactiveDomain()
   if (is.null(session)) {

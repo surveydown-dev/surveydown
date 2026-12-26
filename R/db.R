@@ -940,28 +940,44 @@ create_table <- function(data_list, db, table) {
 # https://github.com/r-dbi/DBI/issues/193
 sqlInterpolateList <- function(conn, sql, vars = list(), list_vars = list()) {
     if (length(list_vars) > 0) {
-        for (name in names(list_vars)) {
-            sql <- sub(
-                paste0("\\?", name),
-                paste(
-                    "?",
-                    name,
-                    "_list_var",
-                    1:length(list_vars[[name]]),
-                    sep = "",
-                    collapse = " , "
-                ),
-                sql
+        orig_names <- names(list_vars)
+        safe_names <- paste0(
+            "lv_",
+            seq_along(list_vars),
+            "_",
+            gsub("[^A-Za-z0-9_]", "_", orig_names)
+        )
+        # Replace longest names first with a non-identifier boundary so
+        # ?p1 does not match ?p10 and special characters in names are literal
+        order_idx <- order(nchar(orig_names), decreasing = TRUE)
+        for (i in order_idx) {
+            name <- orig_names[i]
+            escaped_name <- gsub(
+                "([\\\\^$.|?*+(){}\\[\\]])",
+                "\\\\\\1",
+                name,
+                perl = TRUE
             )
+            replacement <- paste(
+                "?",
+                safe_names[i],
+                "_list_var",
+                seq_along(list_vars[[i]]),
+                sep = "",
+                collapse = " , "
+            )
+            pattern <- paste0("\\?", escaped_name, "(?![A-Za-z0-9_])")
+            sql <- sub(pattern, replacement, sql, perl = TRUE)
         }
-        list_vars <- lapply(list_vars, function(sublist) {
-            names(sublist) <- paste0("list_var", 1:length(sublist))
-            sublist
-        }) |>
-            unlist()
-        # unlist gives names as "outer.inner" but DBI doesn't like names with periods
-        names(list_vars) <- sub("\\.", "_", names(list_vars))
-        vars <- c(vars, list_vars)
+        flattened <- list()
+        for (i in seq_along(list_vars)) {
+            sublist <- list_vars[[i]]
+            sub_names <- paste0(safe_names[i], "_list_var", seq_along(sublist))
+            for (j in seq_along(sublist)) {
+                flattened[[sub_names[j]]] <- sublist[[j]]
+            }
+        }
+        vars <- c(vars, flattened)
     }
     DBI::sqlInterpolate(conn, sql, .dots = vars)
 }
@@ -975,18 +991,22 @@ database_uploading <- function(data_list, db, table, changed_fields) {
             pool::poolWithTransaction(db, function(conn) {
                 # Get the actual columns in the table
                 existing_cols <- DBI::dbListFields(conn, table)
+                quoted_table <- as.character(DBI::dbQuoteIdentifier(conn, table))
 
                 # Check for new fields
                 new_fields <- setdiff(names(data_list), existing_cols)
                 if (length(new_fields) > 0) {
                     # Add new fields to the table
                     for (field in new_fields) {
+                        quoted_field <- as.character(
+                            DBI::dbQuoteIdentifier(conn, field)
+                        )
                         DBI::dbExecute(
                             conn,
                             sprintf(
-                                'ALTER TABLE "%s" ADD COLUMN "%s" TEXT',
-                                table,
-                                field
+                                "ALTER TABLE %s ADD COLUMN %s TEXT",
+                                quoted_table,
+                                quoted_field
                             )
                         )
                     }
@@ -1012,32 +1032,44 @@ database_uploading <- function(data_list, db, table, changed_fields) {
                 cols <- c("session_id", setdiff(names(data_list), "session_id"))
                 data_list <- data_list[cols]
 
-                # Prepare the placeholders
-                placeholders <- paste0("?", names(data_list))
+                quoted_cols <- vapply(
+                    cols,
+                    function(col) as.character(DBI::dbQuoteIdentifier(conn, col)),
+                    character(1)
+                )
+
+                quoted_vals <- vapply(
+                    cols,
+                    function(col) {
+                        val <- data_list[[col]]
+                        if (is.null(val) || length(val) == 0) {
+                            val <- NA_character_
+                        } else if (length(val) > 1) {
+                            val <- paste(val, collapse = "|")
+                        }
+                        as.character(DBI::dbQuoteLiteral(conn, val))
+                    },
+                    character(1)
+                )
 
                 # Prepare the update set
                 update_cols <- setdiff(cols, "session_id")
                 update_set <- paste(
                     sapply(update_cols, function(col) {
-                        sprintf('"%s" = EXCLUDED."%s"', col, col)
+                        qcol <- as.character(DBI::dbQuoteIdentifier(conn, col))
+                        sprintf("%s = EXCLUDED.%s", qcol, qcol)
                     }),
                     collapse = ", "
                 )
 
-                # Prepare the SQL query template
-                query_template <- sprintf(
-                    'INSERT INTO "%s" ("%s") VALUES (%s) ON CONFLICT (session_id) DO UPDATE SET %s',
-                    table,
-                    paste(cols, collapse = '", "'),
-                    paste(placeholders, collapse = ", "),
+                # Quote values directly via DBI::dbQuoteLiteral() so backtick-quoted
+                # SQLite identifiers containing quotes never hit DBI::sqlInterpolate()
+                query <- sprintf(
+                    "INSERT INTO %s (%s) VALUES (%s) ON CONFLICT (session_id) DO UPDATE SET %s",
+                    quoted_table,
+                    paste(quoted_cols, collapse = ", "),
+                    paste(quoted_vals, collapse = ", "),
                     update_set
-                )
-
-                # Use sqlInterpolateList to safely insert values
-                query <- sqlInterpolateList(
-                    conn,
-                    query_template,
-                    list_vars = data_list
                 )
 
                 # Execute the query
