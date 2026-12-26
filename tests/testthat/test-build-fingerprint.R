@@ -392,6 +392,44 @@ test_that("a build that fails is not taken for a finished one", {
   expect_false(find_build_problem(paths, local = TRUE)$can_run)
 })
 
+test_that("a bad ID stops the build, and the survey can't run from it", {
+  bad <- list(
+    c(page = "page.1", question = "q1"),
+    c(page = "p", question = "q-1"),
+    c(page = "p", question = "1q"),
+    c(page = "p", question = strrep("q", 57)),
+    c(page = "Q1", question = "q1")
+  )
+  for (ids in bad) {
+    paths <- local_survey()
+    local_mocked_bindings(
+      quarto_inspect = function(...) {
+        list(formats = list(html = list(metadata = list())))
+      },
+      render_survey_qmd = function(paths, ...) {
+        writeLines(
+          sprintf(
+            paste0(
+              '<html><head></head><body><div class="sd-page" id="%s">',
+              '<div class="question-container" data-question-id="%s"></div>',
+              '</div></body></html>'
+            ),
+            ids[["page"]],
+            ids[["question"]]
+          ),
+          paths$root_html
+        )
+      }
+    )
+    expect_error(
+      suppressMessages(build_survey(paths)),
+      "Invalid ID|too long|start with a number|Duplicate IDs",
+      info = ids
+    )
+    expect_false(find_build_problem(paths, local = TRUE)$can_run, info = ids)
+  }
+})
+
 test_that("settings.yml stays readable when text holds apostrophes", {
   texts <- c(
     "won't",

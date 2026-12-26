@@ -101,13 +101,19 @@ get_reserved_ids <- function() {
   )
 }
 
-# Check whether IDs are valid SQL, R, and HTML identifiers
+# Every ID is a column name in the data. PostgreSQL cuts column names at 63
+# characters, after which uploads fail, since the full name is never found in
+# the table. Pages and questions also have a column with a 7-character prefix
+# ("time_p_" or "time_q_"), which leaves 56 for the ID.
+MAX_STORED_ID_CHARS <- 63L
+MAX_ID_CHARS <- 56L
+
 is_valid_id <- function(ids) {
-  is.character(ids) & !is.na(ids) & grepl("^[a-zA-Z][a-zA-Z0-9_]*$", ids)
+  is.character(ids) & !is.na(ids) & grepl("^[a-zA-Z0-9_]+$", ids)
 }
 
 # Validate one or more IDs and throw an informative error if any are invalid
-validate_ids <- function(ids, kind = "ID") {
+validate_ids <- function(ids, kind = "ID", max_chars = MAX_ID_CHARS) {
   if (length(ids) == 0) {
     return(invisible(TRUE))
   }
@@ -117,11 +123,15 @@ validate_ids <- function(ids, kind = "ID") {
 
   invalid <- unique(ids[!is_valid_id(ids)])
   if (length(invalid) > 0) {
-    suggestions <- sd_sanitize_names(invalid)
+    # Don't suggest an ID that is reserved or already used
+    suggestions <- sanitize_names(
+      invalid,
+      taken = c(get_reserved_ids(), setdiff(ids, invalid))
+    )
     if (length(invalid) == 1) {
       stop(
         "Invalid ", kind, ": '", invalid, "'. ",
-        "IDs must start with a letter and contain only letters, numbers, and underscores ",
+        "IDs can contain only letters (a-z, A-Z), numbers, and underscores ",
         "(e.g., '", suggestions, "'). ",
         "You can use sd_sanitize_names() to clean irregular names.",
         call. = FALSE
@@ -129,22 +139,36 @@ validate_ids <- function(ids, kind = "ID") {
     } else {
       stop(
         "Invalid ", kind, "s found: ", paste(invalid, collapse = ", "), ". ",
-        "IDs must start with a letter and contain only letters, numbers, and underscores. ",
+        "IDs can contain only letters (a-z, A-Z), numbers, and underscores. ",
         "Suggested replacements: ", paste(suggestions, collapse = ", "), ". ",
         "You can use sd_sanitize_names() to clean irregular names.",
         call. = FALSE
       )
     }
   }
+
+  too_long <- unique(ids[nchar(ids) > max_chars])
+  if (length(too_long) > 0) {
+    stop(
+      kind, if (length(too_long) > 1) "s", " too long: ",
+      paste0(
+        "'", too_long, "' (", nchar(too_long), " characters)",
+        collapse = ", "
+      ),
+      ". The limit is ", max_chars, " characters, since databases shorten ",
+      "long column names. Please use a shorter ID.",
+      call. = FALSE
+    )
+  }
   invisible(TRUE)
 }
 
 # Validate a single non-NA character ID
-validate_single_id <- function(id, kind = "ID") {
+validate_single_id <- function(id, kind = "ID", max_chars = MAX_ID_CHARS) {
   if (!is.character(id) || length(id) != 1 || is.na(id)) {
     stop("'id' must be a single non-NA character string.", call. = FALSE)
   }
-  validate_ids(id, kind = kind)
+  validate_ids(id, kind = kind, max_chars = max_chars)
 }
 
 #' Sanitize Names for Survey IDs and Database Columns
@@ -154,11 +178,12 @@ validate_single_id <- function(id, kind = "ID") {
 #' letters, digits, and underscores.
 #'
 #' @details
-#' The returned names satisfy surveydown's identifier syntax rules for question
-#' IDs, page IDs, and `sd_store_value()` IDs. This function does not rename
-#' surveydown reserved IDs (such as `"session_id"` or `"time_start"`) and does
-#' not truncate names to database-specific byte limits (such as PostgreSQL's
-#' 63-byte identifier limit).
+#' The returned names contain only characters that surveydown allows in question
+#' IDs, page IDs, and `sd_store_value()` IDs. Accents are dropped (`"café"`
+#' becomes `"cafe"`), and a name that surveydown reserves gets a number
+#' (`"session.id"` becomes `"session_id_2"`). Long names are not shortened:
+#' page and question IDs can have at most 56 characters, and `sd_store_value()`
+#' IDs at most 63.
 #'
 #' @param names Character vector of names or IDs to sanitize.
 #'
@@ -175,22 +200,29 @@ sd_sanitize_names <- function(names) {
   if (!is.character(names)) {
     stop("'names' must be a character vector.", call. = FALSE)
   }
+  sanitize_names(names, taken = get_reserved_ids())
+}
 
+# Does the work of sd_sanitize_names(). No returned name is in `taken`.
+sanitize_names <- function(names, taken = character(0)) {
   sanitized <- vapply(
     names,
     function(s) {
       if (is.na(s) || !nzchar(trimws(s))) {
         return("x")
       }
-      ascii <- suppressWarnings(iconv(s, to = "ASCII//TRANSLIT"))
-      if (!is.na(ascii)) {
-        s <- ascii
-      }
+      # Some platforms transliterate an accent to a separate character (macOS
+      # turns e-acute into 'e). So replace the name's own punctuation first,
+      # then drop whatever punctuation the transliteration adds.
+      s <- gsub("\\p{M}+", "", enc2utf8(s), perl = TRUE)
+      s <- gsub("[^\\p{L}\\p{N}]+", "_", s, perl = TRUE)
+      s <- iconv(s, "UTF-8", "ASCII//TRANSLIT", sub = "")
+      s <- gsub("[^A-Za-z0-9_]+", "", s)
       # Split camelCase and acronym boundaries before lowercasing
       s <- gsub("([A-Z]+)([A-Z][a-z])", "\\1_\\2", s)
       s <- gsub("([a-z0-9])([A-Z])", "\\1_\\2", s)
       s <- tolower(s)
-      s <- gsub("[^a-z0-9]+", "_", s)
+      s <- gsub("_+", "_", s)
       s <- gsub("^_+|_+$", "", s)
       if (!nzchar(s)) {
         return("x")
@@ -205,7 +237,7 @@ sd_sanitize_names <- function(names) {
   )
 
   # Ensure all returned names are unique
-  seen <- character(0)
+  seen <- tolower(taken)
   out <- character(length(sanitized))
   for (i in seq_along(sanitized)) {
     candidate <- sanitized[i]
@@ -1800,8 +1832,10 @@ sd_completion_code <- function(digits = 6) {
 #'   coerced to a character string.
 #' @param id (Optional) Character string. The id (name) of the value in the
 #'   data. If not provided, the name of the `value` variable will be used.
-#'   Cannot be one of the reserved IDs: "session_id", "time_start", "time_end",
-#'   "exit_survey_rating", "current_page", "browser", or "ip_address".
+#'   Can contain only letters, numbers, and underscores, and at most 63
+#'   characters (see [sd_sanitize_names()]). Cannot be one of the reserved IDs:
+#'   "session_id", "time_start", "time_end", "exit_survey_rating",
+#'   "current_page", "browser", or "ip_address".
 #' @param db (Optional) Database connection object created with sd_db_connect().
 #'   If provided, enables session persistence. If not provided, will automatically
 #'   look for a variable named 'db' in the calling environment, or fall back to
@@ -1847,7 +1881,11 @@ sd_store_value <- function(value, id = NULL, db = NULL, auto_assign = TRUE) {
     id <- deparse(substitute(value))
   }
 
-  validate_single_id(id, kind = "stored value ID")
+  validate_single_id(
+    id,
+    kind = "stored value ID",
+    max_chars = MAX_STORED_ID_CHARS
+  )
 
   # Check for reserved column names
   reserved_ids <- get_reserved_ids()

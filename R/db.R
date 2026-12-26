@@ -936,52 +936,6 @@ create_table <- function(data_list, db, table) {
     message(paste0('Table "', table, '" created in the database.'))
 }
 
-# Solution found in this issue:
-# https://github.com/r-dbi/DBI/issues/193
-sqlInterpolateList <- function(conn, sql, vars = list(), list_vars = list()) {
-    if (length(list_vars) > 0) {
-        orig_names <- names(list_vars)
-        safe_names <- paste0(
-            "lv_",
-            seq_along(list_vars),
-            "_",
-            gsub("[^A-Za-z0-9_]", "_", orig_names)
-        )
-        # Replace longest names first with a non-identifier boundary so
-        # ?p1 does not match ?p10 and special characters in names are literal
-        order_idx <- order(nchar(orig_names), decreasing = TRUE)
-        for (i in order_idx) {
-            name <- orig_names[i]
-            escaped_name <- gsub(
-                "([\\\\^$.|?*+(){}\\[\\]])",
-                "\\\\\\1",
-                name,
-                perl = TRUE
-            )
-            replacement <- paste(
-                "?",
-                safe_names[i],
-                "_list_var",
-                seq_along(list_vars[[i]]),
-                sep = "",
-                collapse = " , "
-            )
-            pattern <- paste0("\\?", escaped_name, "(?![A-Za-z0-9_])")
-            sql <- sub(pattern, replacement, sql, perl = TRUE)
-        }
-        flattened <- list()
-        for (i in seq_along(list_vars)) {
-            sublist <- list_vars[[i]]
-            sub_names <- paste0(safe_names[i], "_list_var", seq_along(sublist))
-            for (j in seq_along(sublist)) {
-                flattened[[sub_names[j]]] <- sublist[[j]]
-            }
-        }
-        vars <- c(vars, flattened)
-    }
-    DBI::sqlInterpolate(conn, sql, .dots = vars)
-}
-
 database_uploading <- function(data_list, db, table, changed_fields) {
     if (is.null(db)) {
         return(warning("Databasing is not in use"))

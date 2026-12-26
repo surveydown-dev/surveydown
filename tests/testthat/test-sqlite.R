@@ -360,31 +360,3 @@ test_that("database_uploading() handles column names containing single and doubl
   expect_equal(result[["single'quote"]], "it's updated")
   expect_equal(result[['double"quote']], "val2")
 })
-
-test_that("sqlInterpolateList() escapes regex metacharacters and avoids prefix collisions", {
-  skip_if_not_installed("RSQLite")
-
-  conn <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-  on.exit(DBI::dbDisconnect(conn))
-
-  q_dot <- surveydown:::sqlInterpolateList(
-    conn,
-    "SELECT ?axb AS c1, ?a.b AS c2",
-    list_vars = list("a.b" = "DOT", "axb" = "AXB")
-  )
-  res_dot <- DBI::dbGetQuery(conn, q_dot)
-  expect_equal(res_dot$c1, "AXB")
-  expect_equal(res_dot$c2, "DOT")
-
-  meta_names <- c(
-    "a.b", "a^b", "a$b", "a|b", "a?b", "a*b",
-    "a+b", "a(b)", "a{b}", "a[b]", "a\\b"
-  )
-  for (nm in meta_names) {
-    vals <- stats::setNames(list(paste0("val_", nm)), nm)
-    sql <- paste0("SELECT ?", nm, " AS out")
-    interpolated <- surveydown:::sqlInterpolateList(conn, sql, list_vars = vals)
-    res <- DBI::dbGetQuery(conn, interpolated)
-    expect_equal(res$out, paste0("val_", nm), info = nm)
-  }
-})

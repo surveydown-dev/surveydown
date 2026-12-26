@@ -74,7 +74,7 @@ testthat::test_file("tests/testthat/test-reserved-ids.R")
 ```
 
 Tests are located in `tests/testthat/` and use the `testthat` framework. Current test coverage includes:
-- `test-reserved-ids.R`: Validation of reserved IDs and ID checking logic
+- `test-reserved-ids.R`: Validation of reserved IDs, ID checking logic, and `sd_sanitize_names()`
 - `test-all-data.R`: Testing for the `all_data` reactive values list functionality
 - `test-db-modes.R`: `sd_db_connect()` signature, deprecated `ignore` argument, and `get_session_data()` CSV routing
 - `test-build-fingerprint.R`: When a survey is rebuilt or parsed again, that a build calls `quarto inspect` once, and that a server never builds
@@ -403,7 +403,7 @@ Database functions in `R/db.R` use the `pool` package for connection pooling and
 - **Reserved IDs**: The following IDs are reserved and cannot be used for pages, questions, or in `sd_store_value()`:
   - `session_id`, `time_start`, `time_end`, `exit_survey_rating`, `current_page`, `browser`, `ip_address`
   - Use `get_reserved_ids()` (internal function) to get the complete list
-  - The `check_ids()` function in `R/config.R` validates page and question IDs during survey parsing
+  - The `check_ids()` function in `R/config.R` validates page and question IDs during the build (`check_survey_ids()` in `build_survey()`), never on a server: reserved, duplicate (ignoring case), characters other than `a-zA-Z0-9_`, over 56 characters, or a question ID that starts with a digit. IDs are never changed, only rejected
 
 - **Testing locally**: Set `mode: preview` under `survey-settings` in `survey.qmd` to test without a database connection. Responses save to `preview_data.csv`. The deprecated `ignore = TRUE` argument in `sd_db_connect()` still works but emits a warning.
 

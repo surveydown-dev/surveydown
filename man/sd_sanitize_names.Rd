@@ -18,11 +18,12 @@ start with a lowercase ASCII letter and contain only lowercase ASCII
 letters, digits, and underscores.
 }
 \details{
-The returned names satisfy surveydown's identifier syntax rules for question
-IDs, page IDs, and \code{sd_store_value()} IDs. This function does not rename
-surveydown reserved IDs (such as \code{"session_id"} or \code{"time_start"}) and does
-not truncate names to database-specific byte limits (such as PostgreSQL's
-63-byte identifier limit).
+The returned names contain only characters that surveydown allows in question
+IDs, page IDs, and \code{sd_store_value()} IDs. Accents are dropped (\code{"café"}
+becomes \code{"cafe"}), and a name that surveydown reserves gets a number
+(\code{"session.id"} becomes \code{"session_id_2"}). Long names are not shortened:
+page and question IDs can have at most 56 characters, and \code{sd_store_value()}
+IDs at most 63.
 }
 \examples{
 sd_sanitize_names(c("var1....low", "q...12", "First Name", "123item"))

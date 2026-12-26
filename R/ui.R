@@ -718,6 +718,7 @@ build_survey <- function(paths) {
 
   # Extract head content and save
   html_content <- rvest::read_html(paths$target_html)
+  check_survey_ids(html_content) # Stops the build if an ID can't be used
   head_content <- extract_head_content(html_content, paths$target_fonts)
   saveRDS(head_content, paths$target_head)
 
@@ -1011,7 +1012,10 @@ font_extension <- function(bytes) {
 #' This function creates various types of survey questions for use in a Surveydown survey.
 #'
 #' @param id A unique identifier for the question, which will be used as the
-#' variable name in the resulting survey data.
+#' variable name in the resulting survey data. It can contain only letters,
+#' numbers, and underscores, can't start with a number, and can have at most 56
+#' characters. For a matrix question, the limit applies to the question's ID and
+#' each row's ID together (`id_row`).
 #' @param type Specifies the type of question. Possible values are `"select"`,
 #' `"mc"`, `"mc_multiple"`, `"mc_buttons"`, `"mc_multiple_buttons"`,
 #' `"mc_image"`, `"mc_multiple_image"`, `"text"`, `"textarea"`, `"numeric"`,
@@ -1457,7 +1461,8 @@ sd_question <- function(
 #' visualizations (e.g., maps, plots) or other custom Shiny outputs into a survey,
 #' storing the result of user interaction as survey data.
 #'
-#' @param id Character string. A unique identifier for the question.
+#' @param id Character string. A unique identifier for the question. The same
+#'   rules apply as in [sd_question()].
 #' @param label Character string. The label text for the question, which can
 #'   include HTML formatting.
 #' @param output Shiny UI element. The output of a Shiny widget (e.g.,

@@ -7,7 +7,8 @@
 sd_question_custom(id, label, output, value, height = "400px")
 }
 \arguments{
-\item{id}{Character string. A unique identifier for the question.}
+\item{id}{Character string. A unique identifier for the question. The same
+rules apply as in \code{\link[=sd_question]{sd_question()}}.}
 
 \item{label}{Character string. The label text for the question, which can
 include HTML formatting.}
