@@ -12,8 +12,10 @@ coerced to a character string.}
 
 \item{id}{(Optional) Character string. The id (name) of the value in the
 data. If not provided, the name of the \code{value} variable will be used.
-Cannot be one of the reserved IDs: "session_id", "time_start", "time_end",
-"exit_survey_rating", "current_page", "browser", or "ip_address".}
+Can contain only letters, numbers, and underscores, and at most 63
+characters (see \code{\link[=sd_sanitize_names]{sd_sanitize_names()}}). Cannot be one of the reserved IDs:
+"session_id", "time_start", "time_end", "exit_survey_rating",
+"current_page", "browser", or "ip_address".}
 
 \item{db}{(Optional) Database connection object created with sd_db_connect().
 If provided, enables session persistence. If not provided, will automatically

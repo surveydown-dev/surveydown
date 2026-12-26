@@ -62,6 +62,7 @@ reference:
   - sd_add_question
   - sd_page_gadget
   - sd_question_gadget
+  - sd_sanitize_names
   - sd_values
   - sd_value
 - title: Version Control

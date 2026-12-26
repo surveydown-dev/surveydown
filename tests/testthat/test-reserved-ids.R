@@ -159,3 +159,147 @@ test_that("check_ids error messages are informative", {
     info = "Reserved ID error should explain that IDs are reserved"
   )
 })
+
+test_that("sd_sanitize_names converts irregular strings into valid unique SQL names", {
+  expect_equal(sd_sanitize_names("var1....low"), "var1_low")
+  expect_equal(sd_sanitize_names("q...12"), "q_12")
+  expect_equal(sd_sanitize_names("First Name!"), "first_name")
+  expect_equal(sd_sanitize_names("my-question"), "my_question")
+  expect_equal(sd_sanitize_names("123item"), "x123item")
+  expect_equal(sd_sanitize_names("respID"), "resp_id")
+  expect_equal(sd_sanitize_names(c("a.b", "a-b", "a_b")), c("a_b", "a_b_2", "a_b_3"))
+  expect_equal(sd_sanitize_names(c("", NA, "...")), c("x", "x_2", "x_3"))
+  expect_equal(sd_sanitize_names(character(0)), character(0))
+  expect_error(sd_sanitize_names(123), "character vector")
+})
+
+test_that("check_ids rejects invalid IDs and suggests sd_sanitize_names()", {
+  expect_error(
+    surveydown:::check_ids(c("intro", "page.1"), c("q1", "q...12")),
+    "Invalid IDs found.*page\\.1.*q\\.\\.\\.12.*sd_sanitize_names"
+  )
+  expect_error(
+    surveydown:::check_ids(c("intro"), c("var1....low")),
+    "Invalid ID: 'var1\\.\\.\\.\\.low'.*var1_low.*sd_sanitize_names"
+  )
+  expect_error(
+    surveydown:::check_ids(c("intro"), c("my-question")),
+    "Invalid ID: 'my-question'.*my_question"
+  )
+  expect_silent(
+    surveydown:::check_ids(c("intro", "Page2", "1page"), c("q_1", "respID", "_q"))
+  )
+})
+
+test_that("check_ids rejects question IDs that start with a digit", {
+  expect_error(
+    surveydown:::check_ids("intro", c("q1", "2024_income")),
+    "can't start with a number: 2024_income.*'q2024_income'"
+  )
+})
+
+test_that("check_ids suggests only IDs that are free to use", {
+  expect_error(surveydown:::check_ids("p1", "session.id"), "'session_id_2'")
+  expect_error(surveydown:::check_ids("p1", c("A_b", "a.b")), "'a_b_2'")
+})
+
+test_that("check_ids treats IDs that differ only in case as duplicates", {
+  expect_error(
+    surveydown:::check_ids("intro", c("Age", "age", "q1")),
+    "Duplicate IDs found: Age, age\\..*upper and lower case"
+  )
+  expect_error(
+    surveydown:::check_ids("intro", "Session_ID"),
+    "Restricted IDs found: Session_ID"
+  )
+})
+
+test_that("IDs that PostgreSQL would shorten are rejected", {
+  # The longest column name of a question is "time_q_<id>", and PostgreSQL
+  # keeps 63 characters
+  expect_equal(nchar(paste0("time_q_", strrep("q", 56))), 63)
+  expect_silent(surveydown:::check_ids("intro", strrep("q", 56)))
+  expect_error(
+    surveydown:::check_ids("intro", strrep("q", 57)),
+    "ID too long: 'q+' \\(57 characters\\).*limit is 56"
+  )
+  expect_error(surveydown:::check_ids(strrep("p", 57), "q1"), "ID too long")
+  # A matrix row's ID includes the question's
+  expect_error(
+    sd_question(
+      id = strrep("m", 40),
+      type = "matrix",
+      label = "Rate",
+      row = c("Speed" = strrep("r", 20)),
+      option = c("Good" = "good")
+    ),
+    "question ID too long.*61 characters"
+  )
+  # Stored values have no "time_" column
+  expect_error(
+    sd_store_value("val", id = strrep("v", 64)),
+    "stored value ID too long.*limit is 63"
+  )
+  expect_error(
+    sd_store_value("val", id = strrep("v", 63)),
+    "Shiny reactive context"
+  )
+})
+
+test_that("sd_sanitize_names drops accents on every platform", {
+  expect_equal(
+    sd_sanitize_names(c(
+      "caf\u00e9", "cafe\u0301s", "Gr\u00f6\u00dfe", "na\u00efve r\u00e9sum\u00e9"
+    )),
+    c("cafe", "cafes", "grosse", "naive_resume")
+  )
+  expect_equal(sd_sanitize_names("\u5e74\u9f84"), "x")
+  expect_equal(sd_sanitize_names("it's"), "it_s")
+})
+
+test_that("sd_sanitize_names avoids reserved IDs", {
+  expect_equal(sd_sanitize_names("session.id"), "session_id_2")
+})
+
+test_that("sd_store_value, sd_reactive, sd_question, and sd_question_custom reject invalid IDs", {
+  expect_error(
+    sd_store_value("val", id = "var1....low"),
+    "Invalid stored value ID: 'var1\\.\\.\\.\\.low'.*var1_low.*sd_sanitize_names"
+  )
+  expect_error(
+    sd_store_value("val", id = ""),
+    "Invalid stored value ID.*sd_sanitize_names"
+  )
+  expect_error(
+    sd_store_value("val", id = c("a", "b")),
+    "single non-NA character string"
+  )
+
+  expect_error(
+    sd_reactive("q...12", { 1 + 1 }),
+    "Invalid reactive ID: 'q\\.\\.\\.12'.*q_12.*sd_sanitize_names"
+  )
+  expect_error(
+    sd_reactive("session_id", { 1 + 1 }),
+    "reserved by surveydown"
+  )
+
+  expect_error(
+    sd_question(id = "q...12", type = "text", label = "Test"),
+    "Invalid question ID: 'q\\.\\.\\.12'.*q_12.*sd_sanitize_names"
+  )
+  expect_error(
+    sd_question(
+      id = "quality",
+      type = "matrix",
+      label = "Rate",
+      row = c("Speed" = "speed.1"),
+      option = c("Good" = "good")
+    ),
+    "Invalid question ID: 'quality_speed\\.1'.*quality_speed_1"
+  )
+  expect_error(
+    sd_question_custom(id = "bad-id", label = "Test", output = NULL, value = NULL),
+    "Invalid question ID: 'bad-id'.*bad_id.*sd_sanitize_names"
+  )
+})

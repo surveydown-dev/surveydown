@@ -1,3 +1,14 @@
+# surveydown 1.6.1
+
+- Bug fix: Saving to the database failed when a column name had characters such as dots, e.g. `var1....low` (#204, #290, @M-Colley).
+- **IDs are now checked when the survey is built**, and the build stops with an error that says what to fix. surveydown never changes an ID itself, so the names in your data are always the ones you wrote. A survey that is already deployed keeps running from its build. The rules for page and question IDs are:
+    - Only letters (a-z, A-Z), numbers, and underscores. A question ID can't start with a number.
+    - At most 56 characters. PostgreSQL shortens longer column names, after which answers were no longer saved. In a matrix question, the question's ID and the row's ID count together.
+    - Two IDs can't differ only in upper and lower case (e.g. `Age` and `age`), since SQLite takes them for the same column.
+- The IDs in `sd_store_value()` and `sd_reactive()` can also contain only letters, numbers, and underscores, and at most 63 characters. These, and the IDs of questions created in `app.R`, are checked while the survey runs.
+- New function: `sd_sanitize_names()` turns any names into valid, unique IDs, e.g. `var1....low` into `var1_low`. Use it when IDs come from data, such as in a loop over `sd_store_value()` (#290, @M-Colley).
+- Bug fix: `sd_get_data()` now returns column names exactly as they are in the database. Names that R doesn't accept without backticks used to be changed, e.g. `_note` came back as `X_note` and `2024_value` as `X2024_value`. If your analysis code uses such an `X` name, use the original one instead, e.g. ``data$`_note` ``.
+
 # surveydown 1.6.0
 
 - Quarto is no longer an R package dependency. surveydown now calls the Quarto command-line tool directly (`quarto inspect` and `quarto render`), so Quarto is only needed on the machine that builds the survey. Quarto is found on the `PATH`, through the `QUARTO_PATH` environment variable, or in the copy bundled with RStudio or Positron.

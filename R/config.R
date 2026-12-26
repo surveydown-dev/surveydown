@@ -225,9 +225,6 @@ run_config <- function() {
   page_ids <- sapply(pages, function(p) p$id)
   question_ids <- names(question_structure)
 
-  # Check for duplicate, overlapping, or pre-defined IDs
-  check_ids(page_ids, question_ids)
-
   # Determine required questions, excluding matrix question IDs
   if (all_required) {
     matrix_question_ids <- names(which(sapply(
@@ -2038,26 +2035,56 @@ check_skip_show <- function(
   return(TRUE)
 }
 
+# Check the IDs of a rendered survey. This is part of the build, so a survey
+# with bad IDs can't be deployed, and one that is already deployed keeps running.
+check_survey_ids <- function(html_content) {
+  ids <- function(selector, attribute) {
+    rvest::html_attr(rvest::html_elements(html_content, selector), attribute)
+  }
+  check_ids(
+    ids(".sd-page, .sd_page", "id"),
+    unique(ids("[data-question-id]", "data-question-id"))
+  )
+}
+
 check_ids <- function(page_ids, question_ids) {
-  # Check for duplicated IDs
+  # Check for duplicated IDs, ignoring case as SQLite does in column names
   all_ids <- c(page_ids, question_ids)
-  duplicate_ids <- all_ids[duplicated(all_ids)]
+  lower_ids <- tolower(all_ids)
+  duplicate_ids <- unique(
+    all_ids[lower_ids %in% lower_ids[duplicated(lower_ids)]]
+  )
   if (length(duplicate_ids) > 0) {
     stop(
       "Duplicate IDs found: ",
       paste(duplicate_ids, collapse = ", "),
-      ". All page IDs and question IDs must be unique."
+      ". All page IDs and question IDs must be unique, ",
+      "and differ in more than upper and lower case."
     )
   }
 
   # Check for restricted IDs
   restricted_ids <- get_reserved_ids()
-  used_restricted_ids <- intersect(restricted_ids, all_ids)
+  used_restricted_ids <- unique(all_ids[lower_ids %in% restricted_ids])
   if (length(used_restricted_ids) > 0) {
     stop(
       "Restricted IDs found: ",
       paste(used_restricted_ids, collapse = ", "),
       ". These IDs are reserved and should not be used for survey pages or questions."
+    )
+  }
+
+  # Check for invalid IDs (e.g., dots, spaces, hyphens) and too long ones
+  validate_ids(all_ids, kind = "ID")
+
+  # Questions are looked up with CSS selectors, which can't start with a digit
+  digit_ids <- grep("^[0-9]", question_ids, value = TRUE)
+  if (length(digit_ids) > 0) {
+    stop(
+      "Question IDs can't start with a number: ",
+      paste(digit_ids, collapse = ", "),
+      ". Please start them with a letter (e.g., 'q", digit_ids[1], "').",
+      call. = FALSE
     )
   }
 }

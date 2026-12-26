@@ -2750,6 +2750,7 @@ sd_set_password <- function(password) {
 #' but also automatically stores the calculated value in the survey data.
 #'
 #' @param id Character string. The id (name) of the value to be stored in the data.
+#'   Can contain only letters, numbers, and underscores, and at most 63 characters.
 #' @param expr An expression that calculates a value based on inputs
 #' @param blank_na Logical. If TRUE, NA values are converted to empty strings. Default is TRUE.
 #'
@@ -2784,8 +2785,18 @@ sd_set_password <- function(password) {
 #' @export
 sd_reactive <- function(id, expr, blank_na = TRUE) {
     # Validate id
-    if (!is.character(id) || length(id) != 1) {
-        stop("'id' must be a single character string")
+    validate_single_id(
+        id,
+        kind = "reactive ID",
+        max_chars = MAX_STORED_ID_CHARS
+    )
+    if (id %in% get_reserved_ids()) {
+        stop(
+            "Cannot use '",
+            id,
+            "' as a reactive ID. This name is reserved by surveydown.",
+            call. = FALSE
+        )
     }
 
     # Capture the expression and its environment

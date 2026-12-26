@@ -273,3 +273,114 @@ test_that("surveydown stores and reads answers with SQLite", {
   expect_equal(nrow(all_rows), 1L)
   expect_equal(all_rows$q1, "no")
 })
+
+test_that("database_uploading() handles columns with dots, hyphens, and prefix-overlapping names", {
+  skip_if_not_installed("RSQLite")
+
+  con <- connect_file_db("sqlite://DIR/survey.sqlite", table = "responses")
+  on.exit(con$cleanup())
+  db <- con$db
+
+  suppressMessages(surveydown:::create_table(
+    list(
+      session_id = character(0),
+      time_start = character(0),
+      time_end = character(0)
+    ),
+    db$db,
+    db$table
+  ))
+
+  surveydown:::database_uploading(
+    list(
+      session_id = "abc",
+      "var1....low" = "hello",
+      "q-1" = "hyphen",
+      q10 = "tenth",
+      q1 = "first"
+    ),
+    db$db,
+    db$table,
+    changed_fields = c("var1....low", "q-1", "q10", "q1")
+  )
+  surveydown:::database_uploading(
+    list(session_id = "abc", "var1....low" = "updated"),
+    db$db,
+    db$table,
+    changed_fields = "var1....low"
+  )
+
+  result <- surveydown:::get_session_data(db, "abc")
+  expect_equal(nrow(result), 1L)
+  expect_equal(result[["var1....low"]], "updated")
+  expect_equal(result[["q-1"]], "hyphen")
+  expect_equal(result[["q10"]], "tenth")
+  expect_equal(result[["q1"]], "first")
+})
+
+test_that("database_uploading() handles column names containing single and double quotes", {
+  skip_if_not_installed("RSQLite")
+
+  con <- connect_file_db("sqlite://DIR/survey.sqlite", table = "responses")
+  on.exit(con$cleanup())
+  db <- con$db
+
+  suppressMessages(surveydown:::create_table(
+    list(
+      session_id = character(0),
+      time_start = character(0),
+      time_end = character(0)
+    ),
+    db$db,
+    db$table
+  ))
+
+  surveydown:::database_uploading(
+    list(
+      session_id = "abc",
+      "single'quote" = "val1",
+      'double"quote' = "val2"
+    ),
+    db$db,
+    db$table,
+    changed_fields = c("single'quote", 'double"quote')
+  )
+  surveydown:::database_uploading(
+    list(
+      session_id = "abc",
+      "single'quote" = "it's updated"
+    ),
+    db$db,
+    db$table,
+    changed_fields = "single'quote"
+  )
+
+  result <- surveydown:::get_session_data(db, "abc")
+  expect_equal(nrow(result), 1L)
+  expect_equal(result[["single'quote"]], "it's updated")
+  expect_equal(result[['double"quote']], "val2")
+})
+
+test_that("sd_get_data() returns the column names as they are in the database", {
+  skip_if_not_installed("RSQLite")
+
+  con <- connect_file_db("sqlite://DIR/survey.sqlite", table = "responses")
+  on.exit(con$cleanup())
+  db <- con$db
+
+  suppressMessages(surveydown:::create_table(
+    list(session_id = character(0)),
+    db$db,
+    db$table
+  ))
+  # Valid IDs, but not names that R accepts without backticks
+  answers <- list(session_id = "abc", "_note" = "hi", "2024_value" = "x")
+  surveydown:::database_uploading(
+    answers,
+    db$db,
+    db$table,
+    changed_fields = names(answers)
+  )
+
+  expect_named(sd_get_data(db), names(answers))
+})

@@ -7,7 +7,8 @@
 sd_reactive(id, expr, blank_na = TRUE)
 }
 \arguments{
-\item{id}{Character string. The id (name) of the value to be stored in the data.}
+\item{id}{Character string. The id (name) of the value to be stored in the data.
+Can contain only letters, numbers, and underscores, and at most 63 characters.}
 
 \item{expr}{An expression that calculates a value based on inputs}
 
