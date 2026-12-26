@@ -360,3 +360,27 @@ test_that("database_uploading() handles column names containing single and doubl
   expect_equal(result[["single'quote"]], "it's updated")
   expect_equal(result[['double"quote']], "val2")
 })
+
+test_that("sd_get_data() returns the column names as they are in the database", {
+  skip_if_not_installed("RSQLite")
+
+  con <- connect_file_db("sqlite://DIR/survey.sqlite", table = "responses")
+  on.exit(con$cleanup())
+  db <- con$db
+
+  suppressMessages(surveydown:::create_table(
+    list(session_id = character(0)),
+    db$db,
+    db$table
+  ))
+  # Valid IDs, but not names that R accepts without backticks
+  answers <- list(session_id = "abc", "_note" = "hi", "2024_value" = "x")
+  surveydown:::database_uploading(
+    answers,
+    db$db,
+    db$table,
+    changed_fields = names(answers)
+  )
+
+  expect_named(sd_get_data(db), names(answers))
+})

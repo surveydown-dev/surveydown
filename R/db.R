@@ -552,7 +552,7 @@ sd_get_data <- function(db, table = NULL, refresh_interval = NULL) {
 
         # Only try to read if table exists
         pool::poolWithTransaction(db$db, function(conn) {
-            DBI::dbReadTable(conn, table)
+            DBI::dbReadTable(conn, table, check.names = FALSE)
         })
     }
 
