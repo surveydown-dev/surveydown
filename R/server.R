@@ -2784,8 +2784,14 @@ sd_set_password <- function(password) {
 #' @export
 sd_reactive <- function(id, expr, blank_na = TRUE) {
     # Validate id
-    if (!is.character(id) || length(id) != 1) {
-        stop("'id' must be a single character string")
+    validate_single_id(id, kind = "reactive ID")
+    if (id %in% get_reserved_ids()) {
+        stop(
+            "Cannot use '",
+            id,
+            "' as a reactive ID. This name is reserved by surveydown.",
+            call. = FALSE
+        )
     }
 
     # Capture the expression and its environment

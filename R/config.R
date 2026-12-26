@@ -2060,4 +2060,7 @@ check_ids <- function(page_ids, question_ids) {
       ". These IDs are reserved and should not be used for survey pages or questions."
     )
   }
+
+  # Check for invalid IDs (e.g., dots, spaces, hyphens, leading digits)
+  validate_ids(all_ids, kind = "ID")
 }

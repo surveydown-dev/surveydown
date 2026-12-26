@@ -101,6 +101,127 @@ get_reserved_ids <- function() {
   )
 }
 
+# Check whether IDs are valid SQL, R, and HTML identifiers
+is_valid_id <- function(ids) {
+  is.character(ids) & !is.na(ids) & grepl("^[a-zA-Z][a-zA-Z0-9_]*$", ids)
+}
+
+# Validate one or more IDs and throw an informative error if any are invalid
+validate_ids <- function(ids, kind = "ID") {
+  if (length(ids) == 0) {
+    return(invisible(TRUE))
+  }
+  if (!is.character(ids)) {
+    stop(kind, " must be a character vector.", call. = FALSE)
+  }
+
+  invalid <- unique(ids[!is_valid_id(ids)])
+  if (length(invalid) > 0) {
+    suggestions <- sd_sanitize_names(invalid)
+    if (length(invalid) == 1) {
+      stop(
+        "Invalid ", kind, ": '", invalid, "'. ",
+        "IDs must start with a letter and contain only letters, numbers, and underscores ",
+        "(e.g., '", suggestions, "'). ",
+        "You can use sd_sanitize_names() to clean irregular names.",
+        call. = FALSE
+      )
+    } else {
+      stop(
+        "Invalid ", kind, "s found: ", paste(invalid, collapse = ", "), ". ",
+        "IDs must start with a letter and contain only letters, numbers, and underscores. ",
+        "Suggested replacements: ", paste(suggestions, collapse = ", "), ". ",
+        "You can use sd_sanitize_names() to clean irregular names.",
+        call. = FALSE
+      )
+    }
+  }
+  invisible(TRUE)
+}
+
+# Validate a single non-NA character ID
+validate_single_id <- function(id, kind = "ID") {
+  if (!is.character(id) || length(id) != 1 || is.na(id)) {
+    stop("'id' must be a single non-NA character string.", call. = FALSE)
+  }
+  validate_ids(id, kind = kind)
+}
+
+#' Sanitize Names for Survey IDs and Database Columns
+#'
+#' Converts arbitrary strings into clean, unique snake_case identifiers that
+#' start with a lowercase ASCII letter and contain only lowercase ASCII
+#' letters, digits, and underscores.
+#'
+#' @details
+#' The returned names satisfy surveydown's identifier syntax rules for question
+#' IDs, page IDs, and `sd_store_value()` IDs. This function does not rename
+#' surveydown reserved IDs (such as `"session_id"` or `"time_start"`) and does
+#' not truncate names to database-specific byte limits (such as PostgreSQL's
+#' 63-byte identifier limit).
+#'
+#' @param names Character vector of names or IDs to sanitize.
+#'
+#' @return A character vector of unique snake_case identifiers.
+#'
+#' @examples
+#' sd_sanitize_names(c("var1....low", "q...12", "First Name", "123item"))
+#'
+#' @export
+sd_sanitize_names <- function(names) {
+  if (length(names) == 0) {
+    return(character(0))
+  }
+  if (!is.character(names)) {
+    stop("'names' must be a character vector.", call. = FALSE)
+  }
+
+  sanitized <- vapply(
+    names,
+    function(s) {
+      if (is.na(s) || !nzchar(trimws(s))) {
+        return("x")
+      }
+      ascii <- suppressWarnings(iconv(s, to = "ASCII//TRANSLIT"))
+      if (!is.na(ascii)) {
+        s <- ascii
+      }
+      # Split camelCase and acronym boundaries before lowercasing
+      s <- gsub("([A-Z]+)([A-Z][a-z])", "\\1_\\2", s)
+      s <- gsub("([a-z0-9])([A-Z])", "\\1_\\2", s)
+      s <- tolower(s)
+      s <- gsub("[^a-z0-9]+", "_", s)
+      s <- gsub("^_+|_+$", "", s)
+      if (!nzchar(s)) {
+        return("x")
+      }
+      if (grepl("^[0-9]", s)) {
+        s <- paste0("x", s)
+      }
+      s
+    },
+    character(1),
+    USE.NAMES = FALSE
+  )
+
+  # Ensure all returned names are unique
+  seen <- character(0)
+  out <- character(length(sanitized))
+  for (i in seq_along(sanitized)) {
+    candidate <- sanitized[i]
+    if (candidate %in% seen) {
+      k <- 2L
+      while (paste0(candidate, "_", k) %in% seen) {
+        k <- k + 1L
+      }
+      candidate <- paste0(candidate, "_", k)
+    }
+    seen <- c(seen, candidate)
+    out[i] <- candidate
+  }
+  out
+}
+
 #' Display Package Information on Attach
 #'
 #' This function is called when the package is attached.
@@ -1725,6 +1846,8 @@ sd_store_value <- function(value, id = NULL, db = NULL, auto_assign = TRUE) {
   if (is.null(id)) {
     id <- deparse(substitute(value))
   }
+
+  validate_single_id(id, kind = "stored value ID")
 
   # Check for reserved column names
   reserved_ids <- get_reserved_ids()

@@ -273,3 +273,118 @@ test_that("surveydown stores and reads answers with SQLite", {
   expect_equal(nrow(all_rows), 1L)
   expect_equal(all_rows$q1, "no")
 })
+
+test_that("database_uploading() handles columns with dots, hyphens, and prefix-overlapping names", {
+  skip_if_not_installed("RSQLite")
+
+  con <- connect_file_db("sqlite://DIR/survey.sqlite", table = "responses")
+  on.exit(con$cleanup())
+  db <- con$db
+
+  suppressMessages(surveydown:::create_table(
+    list(
+      session_id = character(0),
+      time_start = character(0),
+      time_end = character(0)
+    ),
+    db$db,
+    db$table
+  ))
+
+  surveydown:::database_uploading(
+    list(
+      session_id = "abc",
+      "var1....low" = "hello",
+      "q-1" = "hyphen",
+      q10 = "tenth",
+      q1 = "first"
+    ),
+    db$db,
+    db$table,
+    changed_fields = c("var1....low", "q-1", "q10", "q1")
+  )
+  surveydown:::database_uploading(
+    list(session_id = "abc", "var1....low" = "updated"),
+    db$db,
+    db$table,
+    changed_fields = "var1....low"
+  )
+
+  result <- surveydown:::get_session_data(db, "abc")
+  expect_equal(nrow(result), 1L)
+  expect_equal(result[["var1....low"]], "updated")
+  expect_equal(result[["q-1"]], "hyphen")
+  expect_equal(result[["q10"]], "tenth")
+  expect_equal(result[["q1"]], "first")
+})
+
+test_that("database_uploading() handles column names containing single and double quotes", {
+  skip_if_not_installed("RSQLite")
+
+  con <- connect_file_db("sqlite://DIR/survey.sqlite", table = "responses")
+  on.exit(con$cleanup())
+  db <- con$db
+
+  suppressMessages(surveydown:::create_table(
+    list(
+      session_id = character(0),
+      time_start = character(0),
+      time_end = character(0)
+    ),
+    db$db,
+    db$table
+  ))
+
+  surveydown:::database_uploading(
+    list(
+      session_id = "abc",
+      "single'quote" = "val1",
+      'double"quote' = "val2"
+    ),
+    db$db,
+    db$table,
+    changed_fields = c("single'quote", 'double"quote')
+  )
+  surveydown:::database_uploading(
+    list(
+      session_id = "abc",
+      "single'quote" = "it's updated"
+    ),
+    db$db,
+    db$table,
+    changed_fields = "single'quote"
+  )
+
+  result <- surveydown:::get_session_data(db, "abc")
+  expect_equal(nrow(result), 1L)
+  expect_equal(result[["single'quote"]], "it's updated")
+  expect_equal(result[['double"quote']], "val2")
+})
+
+test_that("sqlInterpolateList() escapes regex metacharacters and avoids prefix collisions", {
+  skip_if_not_installed("RSQLite")
+
+  conn <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(conn))
+
+  q_dot <- surveydown:::sqlInterpolateList(
+    conn,
+    "SELECT ?axb AS c1, ?a.b AS c2",
+    list_vars = list("a.b" = "DOT", "axb" = "AXB")
+  )
+  res_dot <- DBI::dbGetQuery(conn, q_dot)
+  expect_equal(res_dot$c1, "AXB")
+  expect_equal(res_dot$c2, "DOT")
+
+  meta_names <- c(
+    "a.b", "a^b", "a$b", "a|b", "a?b", "a*b",
+    "a+b", "a(b)", "a{b}", "a[b]", "a\\b"
+  )
+  for (nm in meta_names) {
+    vals <- stats::setNames(list(paste0("val_", nm)), nm)
+    sql <- paste0("SELECT ?", nm, " AS out")
+    interpolated <- surveydown:::sqlInterpolateList(conn, sql, list_vars = vals)
+    res <- DBI::dbGetQuery(conn, interpolated)
+    expect_equal(res$out, paste0("val_", nm), info = nm)
+  }
+})
