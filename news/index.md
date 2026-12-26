@@ -1,6 +1,49 @@
 # Changelog
 
+## surveydown 1.6.1
+
+- Bug fix: Saving to the database failed when a column name had
+  characters such as dots, e.g. `var1....low`
+  ([\#204](https://github.com/surveydown-dev/surveydown/issues/204),
+  [\#290](https://github.com/surveydown-dev/surveydown/issues/290),
+  [@M-Colley](https://github.com/M-Colley)).
+- **IDs are now checked when the survey is built**, and the build stops
+  with an error that says what to fix. surveydown never changes an ID
+  itself, so the names in your data are always the ones you wrote. A
+  survey that is already deployed keeps running from its build. The
+  rules for page and question IDs are:
+  - Only letters (a-z, A-Z), numbers, and underscores. A question ID
+    can’t start with a number.
+  - At most 56 characters. PostgreSQL shortens longer column names,
+    after which answers were no longer saved. In a matrix question, the
+    question’s ID and the row’s ID count together.
+  - Two IDs can’t differ only in upper and lower case (e.g. `Age` and
+    `age`), since SQLite takes them for the same column.
+- The IDs in
+  [`sd_store_value()`](https://pkg.surveydown.org/reference/sd_store_value.md)
+  and
+  [`sd_reactive()`](https://pkg.surveydown.org/reference/sd_reactive.md)
+  can also contain only letters, numbers, and underscores, and at most
+  63 characters. These, and the IDs of questions created in `app.R`, are
+  checked while the survey runs.
+- New function:
+  [`sd_sanitize_names()`](https://pkg.surveydown.org/reference/sd_sanitize_names.md)
+  turns any names into valid, unique IDs, e.g. `var1....low` into
+  `var1_low`. Use it when IDs come from data, such as in a loop over
+  [`sd_store_value()`](https://pkg.surveydown.org/reference/sd_store_value.md)
+  ([\#290](https://github.com/surveydown-dev/surveydown/issues/290),
+  [@M-Colley](https://github.com/M-Colley)).
+- Bug fix:
+  [`sd_get_data()`](https://pkg.surveydown.org/reference/sd_get_data.md)
+  now returns column names exactly as they are in the database. Names
+  that R doesn’t accept without backticks used to be changed,
+  e.g. `_note` came back as `X_note` and `2024_value` as `X2024_value`.
+  If your analysis code uses such an `X` name, use the original one
+  instead, e.g. `` data$`_note` ``.
+
 ## surveydown 1.6.0
+
+CRAN release: 2026-12-21
 
 - Quarto is no longer an R package dependency. surveydown now calls the
   Quarto command-line tool directly (`quarto inspect` and

@@ -40,7 +40,10 @@ sd_question(
 - id:
 
   A unique identifier for the question, which will be used as the
-  variable name in the resulting survey data.
+  variable name in the resulting survey data. It can contain only
+  letters, numbers, and underscores, can't start with a number, and can
+  have at most 56 characters. For a matrix question, the limit applies
+  to the question's ID and each row's ID together (`id_row`).
 
 - type:
 

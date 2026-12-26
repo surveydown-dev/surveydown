@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">surveydown</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.6.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.6.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -31,7 +31,20 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="1.6.0" id="surveydown-160">surveydown 1.6.0<a class="anchor" aria-label="anchor" href="#surveydown-160"></a></h2>
+<h2 class="pkg-version" data-toc-text="1.6.1" id="surveydown-161">surveydown 1.6.1<a class="anchor" aria-label="anchor" href="#surveydown-161"></a></h2>
+<ul><li>Bug fix: Saving to the database failed when a column name had characters such as dots, e.g. <code>var1....low</code> (<a href="https://github.com/surveydown-dev/surveydown/issues/204" class="external-link">#204</a>, <a href="https://github.com/surveydown-dev/surveydown/issues/290" class="external-link">#290</a>, <a href="https://github.com/M-Colley" class="external-link">@M-Colley</a>).</li>
+<li>
+<strong>IDs are now checked when the survey is built</strong>, and the build stops with an error that says what to fix. surveydown never changes an ID itself, so the names in your data are always the ones you wrote. A survey that is already deployed keeps running from its build. The rules for page and question IDs are:
+<ul><li>Only letters (a-z, A-Z), numbers, and underscores. A question ID can’t start with a number.</li>
+<li>At most 56 characters. PostgreSQL shortens longer column names, after which answers were no longer saved. In a matrix question, the question’s ID and the row’s ID count together.</li>
+<li>Two IDs can’t differ only in upper and lower case (e.g. <code>Age</code> and <code>age</code>), since SQLite takes them for the same column.</li>
+</ul></li>
+<li>The IDs in <code><a href="../reference/sd_store_value.html">sd_store_value()</a></code> and <code><a href="../reference/sd_reactive.html">sd_reactive()</a></code> can also contain only letters, numbers, and underscores, and at most 63 characters. These, and the IDs of questions created in <code>app.R</code>, are checked while the survey runs.</li>
+<li>New function: <code><a href="../reference/sd_sanitize_names.html">sd_sanitize_names()</a></code> turns any names into valid, unique IDs, e.g. <code>var1....low</code> into <code>var1_low</code>. Use it when IDs come from data, such as in a loop over <code><a href="../reference/sd_store_value.html">sd_store_value()</a></code> (<a href="https://github.com/surveydown-dev/surveydown/issues/290" class="external-link">#290</a>, <a href="https://github.com/M-Colley" class="external-link">@M-Colley</a>).</li>
+<li>Bug fix: <code><a href="../reference/sd_get_data.html">sd_get_data()</a></code> now returns column names exactly as they are in the database. Names that R doesn’t accept without backticks used to be changed, e.g. <code>_note</code> came back as <code>X_note</code> and <code>2024_value</code> as <code>X2024_value</code>. If your analysis code uses such an <code>X</code> name, use the original one instead, e.g. <code>data$`_note`</code>.</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="1.6.0" id="surveydown-160">surveydown 1.6.0<a class="anchor" aria-label="anchor" href="#surveydown-160"></a></h2><p class="text-muted">CRAN release: 2026-12-21</p>
 <ul><li>Quarto is no longer an R package dependency. surveydown now calls the Quarto command-line tool directly (<code>quarto inspect</code> and <code>quarto render</code>), so Quarto is only needed on the machine that builds the survey. Quarto is found on the <code>PATH</code>, through the <code>QUARTO_PATH</code> environment variable, or in the copy bundled with RStudio or Positron.</li>
 <li>
 <strong>Surveys are never rendered on a server</strong>, even if it has Quarto. Run your survey on your own computer after your last edit, then deploy the <code>_survey/</code> folder with the other files. If that folder is missing or incomplete, or <code>survey.qmd</code> was edited after the last build, the survey doesn’t start, and its page and the app’s log say why and what to do. In any other case, such as a data file that the app writes to or another surveydown version, the app keeps running from the existing build and says so in the log. R counts as running on your own computer when it is interactive, was started from a terminal, or runs inside RStudio or Positron.</li>

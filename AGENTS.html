@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="index.html">surveydown</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.6.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.6.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -96,7 +96,7 @@
 <span></span>
 <span><span class="co"># Run a specific test file</span></span>
 <span><span class="fu">testthat</span><span class="fu">::</span><span class="fu"><a href="https://testthat.r-lib.org/reference/test_file.html" class="external-link">test_file</a></span><span class="op">(</span><span class="st">"tests/testthat/test-reserved-ids.R"</span><span class="op">)</span></span></code></pre></div>
-<p>Tests are located in <code>tests/testthat/</code> and use the <code>testthat</code> framework. Current test coverage includes: - <code>test-reserved-ids.R</code>: Validation of reserved IDs and ID checking logic - <code>test-all-data.R</code>: Testing for the <code>all_data</code> reactive values list functionality - <code>test-db-modes.R</code>: <code><a href="reference/sd_db_connect.html">sd_db_connect()</a></code> signature, deprecated <code>ignore</code> argument, and <code>get_session_data()</code> CSV routing - <code>test-build-fingerprint.R</code>: When a survey is rebuilt or parsed again, that a build calls <code>quarto inspect</code> once, and that a server never builds - <code>test-blank-value.R</code>: <code>is_blank_value()</code>, the check for an empty stored answer, with answers that are not strings (a <code>date</code> question stores a <code>Date</code>)</p>
+<p>Tests are located in <code>tests/testthat/</code> and use the <code>testthat</code> framework. Current test coverage includes: - <code>test-reserved-ids.R</code>: Validation of reserved IDs, ID checking logic, and <code><a href="reference/sd_sanitize_names.html">sd_sanitize_names()</a></code> - <code>test-all-data.R</code>: Testing for the <code>all_data</code> reactive values list functionality - <code>test-db-modes.R</code>: <code><a href="reference/sd_db_connect.html">sd_db_connect()</a></code> signature, deprecated <code>ignore</code> argument, and <code>get_session_data()</code> CSV routing - <code>test-build-fingerprint.R</code>: When a survey is rebuilt or parsed again, that a build calls <code>quarto inspect</code> once, and that a server never builds - <code>test-blank-value.R</code>: <code>is_blank_value()</code>, the check for an empty stored answer, with answers that are not strings (a <code>date</code> question stores a <code>Date</code>)</p>
 <p><strong>Manual Testing:</strong></p>
 <p>Survey functionality is typically tested manually using the <code>test_survey/</code> directory, which contains a full survey example with <code>app.R</code> and <code>survey.qmd</code> files. To test changes:</p>
 <ol style="list-style-type: decimal"><li>Make changes to package source files in <code>R/</code>
@@ -399,7 +399,7 @@
 <code>session_id</code>, <code>time_start</code>, <code>time_end</code>, <code>exit_survey_rating</code>, <code>current_page</code>, <code>browser</code>, <code>ip_address</code>
 </li>
 <li>Use <code>get_reserved_ids()</code> (internal function) to get the complete list</li>
-<li>The <code>check_ids()</code> function in <code>R/config.R</code> validates page and question IDs during survey parsing</li>
+<li>The <code>check_ids()</code> function in <code>R/config.R</code> validates page and question IDs during the build (<code>check_survey_ids()</code> in <code>build_survey()</code>), never on a server: reserved, duplicate (ignoring case), characters other than <code>a-zA-Z0-9_</code>, over 56 characters, or a question ID that starts with a digit. IDs are never changed, only rejected</li>
 </ul></li>
 <li><p><strong>Testing locally</strong>: Set <code>mode: preview</code> under <code>survey-settings</code> in <code>survey.qmd</code> to test without a database connection. Responses save to <code>preview_data.csv</code>. The deprecated <code>ignore = TRUE</code> argument in <code><a href="reference/sd_db_connect.html">sd_db_connect()</a></code> still works but emits a warning.</p></li>
 <li><p><strong>Multi-language support</strong>: System messages support English, German, Spanish, French, Italian, and Simplified Chinese via the <code>system_language</code> parameter.</p></li>

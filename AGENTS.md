@@ -100,8 +100,10 @@ testthat::test_file("tests/testthat/test-reserved-ids.R")
 
 Tests are located in `tests/testthat/` and use the `testthat` framework.
 Current test coverage includes: - `test-reserved-ids.R`: Validation of
-reserved IDs and ID checking logic - `test-all-data.R`: Testing for the
-`all_data` reactive values list functionality - `test-db-modes.R`:
+reserved IDs, ID checking logic, and
+[`sd_sanitize_names()`](https://pkg.surveydown.org/reference/sd_sanitize_names.md) -
+`test-all-data.R`: Testing for the `all_data` reactive values list
+functionality - `test-db-modes.R`:
 [`sd_db_connect()`](https://pkg.surveydown.org/reference/sd_db_connect.md)
 signature, deprecated `ignore` argument, and `get_session_data()` CSV
 routing - `test-build-fingerprint.R`: When a survey is rebuilt or parsed
@@ -586,7 +588,11 @@ timer.
   - Use `get_reserved_ids()` (internal function) to get the complete
     list
   - The `check_ids()` function in `R/config.R` validates page and
-    question IDs during survey parsing
+    question IDs during the build (`check_survey_ids()` in
+    `build_survey()`), never on a server: reserved, duplicate (ignoring
+    case), characters other than `a-zA-Z0-9_`, over 56 characters, or a
+    question ID that starts with a digit. IDs are never changed, only
+    rejected
 
 - **Testing locally**: Set `mode: preview` under `survey-settings` in
   `survey.qmd` to test without a database connection. Responses save to

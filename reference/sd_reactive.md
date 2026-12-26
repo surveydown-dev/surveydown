@@ -15,6 +15,8 @@ sd_reactive(id, expr, blank_na = TRUE)
 - id:
 
   Character string. The id (name) of the value to be stored in the data.
+  Can contain only letters, numbers, and underscores, and at most 63
+  characters.
 
 - expr:
 

@@ -22,9 +22,13 @@ sd_store_value(value, id = NULL, db = NULL, auto_assign = TRUE)
 - id:
 
   (Optional) Character string. The id (name) of the value in the data.
-  If not provided, the name of the `value` variable will be used. Cannot
-  be one of the reserved IDs: "session_id", "time_start", "time_end",
-  "exit_survey_rating", "current_page", "browser", or "ip_address".
+  If not provided, the name of the `value` variable will be used. Can
+  contain only letters, numbers, and underscores, and at most 63
+  characters (see
+  [`sd_sanitize_names()`](https://pkg.surveydown.org/reference/sd_sanitize_names.md)).
+  Cannot be one of the reserved IDs: "session_id", "time_start",
+  "time_end", "exit_survey_rating", "current_page", "browser", or
+  "ip_address".
 
 - db:
 

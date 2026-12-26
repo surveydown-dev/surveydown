@@ -16,7 +16,9 @@ sd_question_custom(id, label, output, value, height = "400px")
 
 - id:
 
-  Character string. A unique identifier for the question.
+  Character string. A unique identifier for the question. The same rules
+  apply as in
+  [`sd_question()`](https://pkg.surveydown.org/reference/sd_question.md).
 
 - label:
 
