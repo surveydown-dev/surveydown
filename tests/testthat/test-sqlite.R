@@ -384,3 +384,42 @@ test_that("sd_get_data() returns the column names as they are in the database", 
 
   expect_named(sd_get_data(db), names(answers))
 })
+
+test_that("checkpoint_sqlite() copies answers into the database file", {
+  skip_if_not_installed("RSQLite")
+
+  con <- connect_file_db("sqlite://DIR/survey.sqlite", table = "responses")
+  on.exit(con$cleanup())
+  db <- con$db
+
+  suppressMessages(surveydown:::create_table(
+    list(session_id = character(0), q1 = character(0)),
+    db$db,
+    db$table
+  ))
+  surveydown:::database_uploading(
+    list(session_id = "abc", q1 = "yes"),
+    db$db,
+    db$table,
+    changed_fields = "q1"
+  )
+
+  read_copy <- function(name) {
+    copy <- file.path(con$dir, name)
+    file.copy(file.path(con$dir, "survey.sqlite"), copy)
+    conn <- DBI::dbConnect(RSQLite::SQLite(), copy)
+    on.exit(DBI::dbDisconnect(conn))
+    if (!DBI::dbExistsTable(conn, "responses")) {
+      return(NULL)
+    }
+    DBI::dbReadTable(conn, "responses")
+  }
+
+  expect_null(read_copy("before.sqlite"))
+  surveydown:::checkpoint_sqlite(db)
+  expect_equal(read_copy("after.sqlite")$q1, "yes")
+})
+
+test_that("checkpoint_sqlite() does nothing without a database", {
+  expect_null(surveydown:::checkpoint_sqlite(NULL))
+})

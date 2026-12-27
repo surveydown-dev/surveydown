@@ -882,6 +882,23 @@ sd_value <- function(..., as_numeric = NULL, as_vector = NULL) {
     )
 }
 
+# Copy answers from the '-wal' file into the SQLite database file
+checkpoint_sqlite <- function(db) {
+    if (is.null(db)) {
+        return(invisible(NULL))
+    }
+    try(
+        {
+            conn <- pool::localCheckout(db$db)
+            if (inherits(conn, "SQLiteConnection")) {
+                DBI::dbGetQuery(conn, "PRAGMA wal_checkpoint(PASSIVE);")
+            }
+        },
+        silent = TRUE
+    )
+    invisible(NULL)
+}
+
 # Convert to SQL
 r_to_sql_type <- function(r_type) {
     switch(

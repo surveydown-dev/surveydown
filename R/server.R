@@ -2399,6 +2399,7 @@ sd_server <- function(db = NULL) {
         shiny::isolate({
             update_data(time_last = TRUE)
         })
+        checkpoint_sqlite(db)
     })
 }
 
