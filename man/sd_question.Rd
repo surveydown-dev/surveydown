@@ -46,7 +46,9 @@ each row's ID together (\code{id_row}).}
 \code{"matrix_multiple"}. Defaults to \code{NULL}.}
 
 \item{label}{Character string. The label for the UI element, which can be
-formatted with markdown. Defaults to \code{NULL}}
+formatted with markdown. Defaults to \code{NULL}, in which case the label is read
+from the \code{yml} file if it has an entry for this question, and otherwise the
+question has no label.}
 
 \item{option}{Named vector for the \code{"select"}, \code{"radio"}, \code{"checkbox"},
 and \code{"slider"} question types, or numeric vector for \code{"slider_numeric"}

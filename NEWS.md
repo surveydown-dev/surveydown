@@ -1,3 +1,7 @@
+# surveydown (development version)
+
+- Bug fix: `sd_question()` no longer needs a `questions.yml` file when only `label` is missing. A question without a label is now valid; the label is still read from the `yml` file when it has an entry for the question (#268).
+
 # surveydown 1.6.1
 
 - Bug fix: Saving to the database failed when a column name had characters such as dots, e.g. `var1....low` (#204, #290, @M-Colley).

@@ -1022,7 +1022,9 @@ font_extension <- function(bytes) {
 #' `"slider"`, `"slider_numeric"`, `"date"`, `"daterange"`, `"matrix"`, and
 #' `"matrix_multiple"`. Defaults to `NULL`.
 #' @param label Character string. The label for the UI element, which can be
-#' formatted with markdown. Defaults to `NULL`
+#' formatted with markdown. Defaults to `NULL`, in which case the label is read
+#' from the `yml` file if it has an entry for this question, and otherwise the
+#' question has no label.
 #' @param cols Integer. Number of columns for the `"textarea"` question type.
 #' Defaults to `80`.
 #' @param direction Character string. The direction for button groups
@@ -1245,7 +1247,11 @@ sd_question <- function(
   missing_option <- is.null(option) &&
     !is.null(type) &&
     (type %in% types_requiring_options)
-  if (is.null(type) || is.null(label) || missing_option) {
+  # `type` and `option` are required, so a yml entry is mandatory when either is
+  # missing. `label` is optional: it is read from the yml file when the file has
+  # an entry for this question, but a question without a label is valid.
+  yml_required <- is.null(type) || missing_option
+  if (yml_required || (is.null(label) && file.exists(yml))) {
     # Check if the yml file exists first
     if (!file.exists(yml)) {
       # Throw error if the yml file doesn't exist, regardless of whether it's the default or custom
@@ -1256,7 +1262,9 @@ sd_question <- function(
       {
         root_questions <- yaml::read_yaml(yml)
         if (is.null(root_questions[[id]])) {
-          stop("Question '", id, "' not found in yml file ", yml)
+          if (yml_required) {
+            stop("Question '", id, "' not found in yml file ", yml)
+          }
         } else {
           q_data <- root_questions[[id]]
 
