@@ -2399,6 +2399,9 @@ sd_server <- function(db = NULL) {
         shiny::isolate({
             update_data(time_last = TRUE)
         })
+        if ("SQLiteConnection" %in% db$db$objClass) {
+            DBI::dbGetQuery(db$db, "PRAGMA wal_checkpoint(PASSIVE)")
+        }
     })
 }
 
