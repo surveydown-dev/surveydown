@@ -1058,17 +1058,7 @@ sd_server <- function(db = NULL) {
 
         shuffled_options <- original_options[order]
 
-        # Get label (handle list format). Prefer label_html, which preserves
-        # inline markdown formatting (e.g. **bold** -> <strong>); fall back to
-        # the plain-text label for structures written before label_html existed.
-        q_label <- if (!is.null(q_struct$label_html)) {
-            q_struct$label_html
-        } else {
-            q_struct$label
-        }
-        if (is.list(q_label)) {
-            q_label <- q_label[[1]]
-        }
+        q_label <- get_shuffled_label(q_struct)
 
         # Convert type to sd_question type
         q_type <- css_to_question_type(
@@ -3178,6 +3168,26 @@ set_show_if_conditions <- function(show_if) {
         })
         do.call(c, results)
     })
+}
+
+# The label to re-render an option-shuffled question with. Prefer label_html,
+# which preserves inline markdown formatting (e.g. **bold** -> <strong>); fall
+# back to the plain-text label for structures written before label_html existed.
+# A question without a label is stored as `[]`, which is read back as an empty
+# list, so it gets an empty label.
+get_shuffled_label <- function(q_struct) {
+    label <- if (!is.null(q_struct$label_html)) {
+        q_struct$label_html
+    } else {
+        q_struct$label
+    }
+    if (length(label) == 0) {
+        return("")
+    }
+    if (is.list(label)) {
+        label <- label[[1]]
+    }
+    label
 }
 
 get_unique_targets <- function(a) {
