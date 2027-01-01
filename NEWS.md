@@ -1,4 +1,4 @@
-# surveydown (development version)
+# surveydown 1.6.2
 
 - Bug fix: `sd_question()` no longer needs a `questions.yml` file when only `label` is missing. A question without a label is now valid; the label is still read from the `yml` file when it has an entry for the question (#268). If you set `yml` yourself, a missing file or entry is still an error.
 - Bug fix: A survey crashed at the start of a session with `subscript out of bounds` when the options of a question without a label were shuffled.
