@@ -56,7 +56,10 @@ sd_question(
 - label:
 
   Character string. The label for the UI element, which can be formatted
-  with markdown. Defaults to `NULL`
+  with markdown. Defaults to `NULL`, in which case the label is read
+  from the `yml` file if it has an entry for this question, and
+  otherwise the question has no label. If you set `yml` yourself, the
+  file must exist and have an entry for this question.
 
 - option:
 

@@ -20,8 +20,8 @@ update status to the console).
 
 ``` r
 surveydown::sd_version()
-#> surveydown (local): 1.6.1.1
-#> surveydown (latest): 1.6.1.1
+#> surveydown (local): 1.6.2
+#> surveydown (latest): 1.6.2
 #> 
 #> surveydown is up to date.
 ```
