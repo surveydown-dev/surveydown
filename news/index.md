@@ -12,6 +12,10 @@
 - Bug fix: A survey crashed at the start of a session with
   `subscript out of bounds` when the options of a question without a
   label were shuffled.
+- Bug fix: With SQLite, answers are now written from the write-ahead log
+  to the main database file when a session ends
+  ([\#291](https://github.com/surveydown-dev/surveydown/issues/291),
+  [@JosiahParry](https://github.com/JosiahParry)).
 
 ## surveydown 1.6.1
 

@@ -34,6 +34,7 @@
 <h2 class="pkg-version" data-toc-text="1.6.2" id="surveydown-162">surveydown 1.6.2<a class="anchor" aria-label="anchor" href="#surveydown-162"></a></h2>
 <ul><li>Bug fix: <code><a href="../reference/sd_question.html">sd_question()</a></code> no longer needs a <code>questions.yml</code> file when only <code>label</code> is missing. A question without a label is now valid; the label is still read from the <code>yml</code> file when it has an entry for the question (<a href="https://github.com/surveydown-dev/surveydown/issues/268" class="external-link">#268</a>). If you set <code>yml</code> yourself, a missing file or entry is still an error.</li>
 <li>Bug fix: A survey crashed at the start of a session with <code>subscript out of bounds</code> when the options of a question without a label were shuffled.</li>
+<li>Bug fix: With SQLite, answers are now written from the write-ahead log to the main database file when a session ends (<a href="https://github.com/surveydown-dev/surveydown/issues/291" class="external-link">#291</a>, <a href="https://github.com/JosiahParry" class="external-link">@JosiahParry</a>).</li>
 </ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="1.6.1" id="surveydown-161">surveydown 1.6.1<a class="anchor" aria-label="anchor" href="#surveydown-161"></a></h2>
