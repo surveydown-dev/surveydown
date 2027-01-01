@@ -76,3 +76,31 @@ test_that("a missing type or option still needs questions.yml", {
     )
   })
 })
+
+test_that("a missing label is an error when the yml file is set explicitly", {
+  dir <- new_dir()
+  writeLines(
+    c("other:", "  type: mc", "  label: Other", "  options:", "    A: a"),
+    file.path(dir, "custom.yml")
+  )
+  with_dir(dir, {
+    expect_error(
+      sd_question(
+        id = "pet", type = "mc", option = c("Cat", "Dog"), yml = "typo.yml"
+      ),
+      "yml file 'typo.yml' not found for question pet"
+    )
+    expect_error(
+      sd_question(
+        id = "pet", type = "mc", option = c("Cat", "Dog"), yml = "custom.yml"
+      ),
+      "Question 'pet' not found in yml file custom.yml"
+    )
+    # Nothing is missing, so the file isn't needed
+    out <- sd_question(
+      id = "pet", type = "mc", label = "Pet", option = c("Cat", "Dog"),
+      yml = "typo.yml"
+    )
+    expect_s3_class(out, "shiny.tag")
+  })
+})

@@ -61,3 +61,29 @@ test_that("markdown_to_html passes inline HTML through, so re-rendered labels st
   )
   expect_match(out, "<strong>all</strong>", fixed = TRUE)
 })
+
+test_that("a question without a label can be re-rendered when shuffled", {
+  # Follows the label as a survey does: rendered, parsed, written to
+  # questions.yml as `[]`, and read back as an empty list.
+  for (label in list(NULL, "")) {
+    question <- sd_question(
+      id = "q_none", type = "mc", label = label, option = c("Cat", "Dog")
+    )
+    html <- rvest::read_html(as.character(question))
+    file <- tempfile(fileext = ".yml")
+    yaml::write_yaml(
+      surveydown:::extract_question_structure_html(html),
+      file
+    )
+    q <- yaml::read_yaml(file)[["q_none"]]
+    expect_length(q$label_html, 0)
+    expect_identical(surveydown:::get_shuffled_label(q), "")
+  }
+})
+
+test_that("get_shuffled_label() prefers label_html over the plain label", {
+  get_label <- surveydown:::get_shuffled_label
+  expect_equal(get_label(list(label = "a b", label_html = "a <em>b</em>")), "a <em>b</em>")
+  expect_equal(get_label(list(label = "a b")), "a b")
+  expect_equal(get_label(list(label = list("a", "b"))), "a")
+})

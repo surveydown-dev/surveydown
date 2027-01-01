@@ -1024,7 +1024,8 @@ font_extension <- function(bytes) {
 #' @param label Character string. The label for the UI element, which can be
 #' formatted with markdown. Defaults to `NULL`, in which case the label is read
 #' from the `yml` file if it has an entry for this question, and otherwise the
-#' question has no label.
+#' question has no label. If you set `yml` yourself, the file must exist and
+#' have an entry for this question.
 #' @param cols Integer. Number of columns for the `"textarea"` question type.
 #' Defaults to `80`.
 #' @param direction Character string. The direction for button groups
@@ -1249,8 +1250,12 @@ sd_question <- function(
     (type %in% types_requiring_options)
   # `type` and `option` are required, so a yml entry is mandatory when either is
   # missing. `label` is optional: it is read from the yml file when the file has
-  # an entry for this question, but a question without a label is valid.
-  yml_required <- is.null(type) || missing_option
+  # an entry for this question, but a question without a label is valid. If the
+  # caller names a yml file, the label is expected there, so a wrong path or ID
+  # is an error.
+  yml_required <- is.null(type) ||
+    missing_option ||
+    (is.null(label) && !missing(yml))
   if (yml_required || (is.null(label) && file.exists(yml))) {
     # Check if the yml file exists first
     if (!file.exists(yml)) {
